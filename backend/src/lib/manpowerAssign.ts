@@ -1,7 +1,8 @@
 import { Brand } from "../models/Brand.js";
 import { APPROVED_PLAN, ManpowerPlan, latestPlan } from "../models/ManpowerPlan.js";
 import type { IProject } from "../models/Project.js";
-import type { IUser } from "../models/User.js";
+import { User, type IUser } from "../models/User.js";
+import { brandCreatorEmails } from "./brandAccess.js";
 import { isGuestUser } from "./guests.js";
 import { linkProjectsToRows } from "./manpower/match.js";
 import { currentAppMonth } from "./projectExpiry.js";
@@ -12,7 +13,8 @@ import { currentAppMonth } from "./projectExpiry.js";
 // line of the same organisation (sister brands), in the plan in use today — the month's latest
 // approved version. Anyone else has to be added to the manpower plan first (a plan change needs
 // leadership approval), then the task can be assigned.
-// No exceptions for staff. Held back until leadership says go: on only when the server has
+// One exception for staff (owner, 30 Nov 2026): the brand creators (Nazeer, BRAND_CREATOR_EMAILS)
+// can be given any task without being on a manpower plan. Held back until leadership says go: on only when the server has
 // ASSIGN_ON_PLAN_ONLY=true (nothing in the app turns it on or off). Not checked: tasks without a project or brand, and
 // outside guests (clients / freelancers, who are never on a manpower plan).
 // ---------------------------------------------------------------------------
@@ -73,6 +75,12 @@ export async function planTeamOf(project: Pick<IProject, "_id" | "name" | "brand
     if (!r.brand) continue;
     if (r.brand === brandId) inPlan = true;
     if (r.brand === brandId || (org && orgOf.get(r.brand) === org)) for (const u of r.users) users.add(u);
+  }
+  // The brand creators (Nazeer) can be given any task: they count as on every plan.
+  const creators = brandCreatorEmails();
+  if (creators.length > 0) {
+    const exempt = await User.find({ email: { $in: creators } }).select("_id").lean<Array<{ _id: unknown }>>();
+    for (const u of exempt) users.add(String(u._id));
   }
   return { users, plan: `${monthLabel(plan.month)} v${plan.version}`, brand: brandNames.get(brandId) ?? "this brand", inPlan };
 }

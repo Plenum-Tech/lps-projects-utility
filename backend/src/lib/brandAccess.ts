@@ -20,6 +20,11 @@ function creatorEmails(): Set<string> {
 
 const CREATORS = creatorEmails();
 
+/** The brand creators' e-mails (Nazeer), lower case — leadership not included. */
+export function brandCreatorEmails(): string[] {
+  return [...CREATORS];
+}
+
 /**
  * True for the people who may create (and split) brands: the brand creators (Nazeer) and
  * leadership (Aasim, Rania, Bala — their new brands are approved at once).
