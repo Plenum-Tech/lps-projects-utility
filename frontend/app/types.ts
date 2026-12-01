@@ -3374,6 +3374,9 @@ export interface BrandSummary {
   isPitch: boolean;
   /** On the 1st of each month the brand gets that month's project automatically. */
   monthlyRetainer?: boolean;
+  /** Estimated hours per month (null = not entered) and the hours logged on the brand in the month shown. */
+  estimatedHours?: number | null;
+  loggedHours?: number;
   /** Active brand (brands carry over month to month). */
   active: boolean;
   /** When the brand was created. */
@@ -3481,6 +3484,8 @@ interface BrandDashboardBase {
   canManage: boolean;
   /** Admins only (not the brand creators): rename the brand, applied at once. */
   canRename?: boolean;
+  /** Nazeer, traffic managers and leadership: enter a brand's estimated hours per month. */
+  canSetHours?: boolean;
   canEditPlan: boolean;
   canApprove: boolean;
   canSeeUtilisation: boolean;
@@ -4777,7 +4782,18 @@ export interface TimesheetPerformance {
     reworkMinutes: number;
     periodMinutes: number;
     reworkTasks: number;
+    /** Per brand, over the whole months the period touches: brands with an estimate, and time on brands without one. */
+    brandEstimatedMinutes: number;
+    brandLoggedMinutes: number;
+    brandsWithEstimate: number;
+    brandsOver: number;
+    brandsNoEstimate: number;
+    noEstimateMinutes: number;
   };
+  /** The months ("YYYY-MM") the brand comparison covers (whole months). */
+  brandMonths: string[];
+  /** Each brand's estimate (per month × the months covered; null = not entered) against everything logged on it. */
+  brands: Array<{ id: string; name: string; estimatedMinutes: number | null; loggedMinutes: number; usedPct: number | null }>;
   people: Array<{
     user: { _id: string; name: string; department: string };
     tasks: number;
@@ -4815,13 +4831,15 @@ export interface TimesheetPerformance {
     allocatedWithoutHours: string[];
   }>;
   flags: {
+    brandsOver: { count: number; top: Array<{ id: string; name: string; estimatedMinutes: number; loggedMinutes: number }> };
+    brandsNoEstimate: { count: number; minutes: number; top: Array<{ id: string; name: string; loggedMinutes: number }> };
     overEstimate: { count: number; top: Array<TimesheetPerformanceTaskRef & { estimateMinutes: number; actualMinutes: number }> };
     noEstimate: { count: number; minutes: number; people: Array<{ name: string; tasks: number }> };
     iterations: { count: number; top: Array<TimesheetPerformanceTaskRef & { iterations: number; reworkMinutes: number }> };
   };
 }
 
-/** Project readiness (out of 100): planned — scope entered as tasks with assignees, due dates and estimates — by the cut-off. */
+/** Project readiness (out of 100): planned — scope entered as tasks with assignees and due dates — by the cut-off. */
 export interface ProjectReadiness {
   score: number;
   band: "green" | "amber" | "red";
@@ -4834,7 +4852,6 @@ export interface ProjectReadiness {
     onTime: { points: number; max: number; onTime: number; tasks: number };
     assignee: { points: number; max: number; with: number; tasks: number };
     dueDate: { points: number; max: number; with: number; tasks: number };
-    estimate: { points: number; max: number; with: number; tasks: number };
   };
   tasks: number;
 }

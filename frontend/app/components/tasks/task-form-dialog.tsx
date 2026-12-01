@@ -47,7 +47,6 @@ function matchesProject(option: ProjectOption, query: string): boolean {
   return words.every((word) => option.search.includes(word));
 }
 import { TaskWorkSections, type WorkTab } from "@/components/tasks/task-work-sections";
-import { EstimateField } from "@/components/tasks/estimate-field";
 import { LabelColorDot } from "@/components/tasks/label-chip";
 import {
   SubtaskFormDialog,
@@ -635,7 +634,7 @@ export function TaskFormDialog({
   // A project with a scope: the task names one of its scope items before anything else.
   const needScopeItemFirst = !isEdit && !reworkCreate && Boolean(projectId) && scopeUnits.length > 0 && !form.rows.some((row) => row.unit.trim());
   const estimate = parseEstimate(form.estimateHours, form.estimateMinutes);
-  // Estimated time is optional.
+  // No estimate box any more (Nov 2026: hours are estimated per brand); an older task keeps the one it has.
   const estimateMissing = false;
   const estimateInvalid =
     submitted && (estimate === "invalid" || estimateMissing);
@@ -1459,19 +1458,6 @@ export function TaskFormDialog({
                   </p>
                 )}
               </div>
-
-              <EstimateField
-                hours={form.estimateHours}
-                minutes={form.estimateMinutes}
-                onChange={(value) =>
-                  setForm((current) => ({
-                    ...current,
-                    estimateHours: value.hours,
-                    estimateMinutes: value.minutes,
-                  }))
-                }
-                invalid={submitted && estimate === "invalid"}
-              />
 
               {isEdit && permissions?.canEditActualDates !== false && (
                 <fieldset className="space-y-1.5">

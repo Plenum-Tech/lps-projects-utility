@@ -16,7 +16,6 @@ export function readinessLines(r: ProjectReadiness): string[] {
     `Entered on time: ${p.onTime.points} of ${p.onTime.max} — ${p.onTime.onTime} of ${p.onTime.tasks} tasks by ${r.cutoff ? formatDateOnly(r.cutoff, true) : "the cut-off"}`,
     `Assignee: ${p.assignee.points} of ${p.assignee.max} — ${p.assignee.with} of ${p.assignee.tasks} tasks`,
     `Due date: ${p.dueDate.points} of ${p.dueDate.max} — ${p.dueDate.with} of ${p.dueDate.tasks} tasks`,
-    `Estimate: ${p.estimate.points} of ${p.estimate.max} — ${p.estimate.with} of ${p.estimate.tasks} tasks`,
   ];
 }
 

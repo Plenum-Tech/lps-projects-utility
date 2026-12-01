@@ -5,7 +5,7 @@ import multer from "multer";
 import { isLeadershipActor } from "../lib/changeRequests.js";
 import { lineNameKey } from "../lib/manpowerDedupe.js";
 import { brandLineName } from "../lib/manpowerLineNames.js";
-import { MANPOWER_LIMITS, MANPOWER_ROLES } from "../lib/manpowerRoles.js";
+import { MANPOWER_LIMITS, MANPOWER_ROLES, singleRoleProblem } from "../lib/manpowerRoles.js";
 import { personNameKey } from "../lib/manpower/match.js";
 import { listSheets, loadWorkbook, readPlanSheet, sheetForMonth, type SheetRow } from "../lib/manpower/sheet.js";
 import { isInvalidObjectId } from "../lib/projectAccess.js";
@@ -458,6 +458,12 @@ export async function importPlan(req: Request, res: Response): Promise<void> {
   const diff = built.preview.diff as { changed: number; added: number; removed: number };
   if (built.base && diff.changed + diff.added + diff.removed === 0) {
     fail(res, 409, `Nothing to import — the sheet matches version ${built.base.version}`);
+    return;
+  }
+  // Program / Creative / Production Lead: one person only on a line (lines left as they were are fine).
+  const tooMany = singleRoleProblem(built.baseRows, built.rows);
+  if (tooMany) {
+    fail(res, 422, `${tooMany} Correct the sheet and import it again.`);
     return;
   }
   const extra = text(body.note);

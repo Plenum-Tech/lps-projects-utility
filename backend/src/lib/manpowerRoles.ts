@@ -24,6 +24,34 @@ export const MANPOWER_ROLES = [
 ] as const;
 
 export type ManpowerRole = (typeof MANPOWER_ROLES)[number]["key"];
+
+/**
+ * Roles that take one person only on a plan line (owner, 1 Dec 2026): Program Lead, Creative
+ * Lead and Production Lead. Checked when a cell is changed; lines that already had several
+ * people stay as they are until someone edits that cell.
+ */
+export const SINGLE_PERSON_ROLES: readonly string[] = ["programLead", "creativeLead", "producer"];
+
+type PlanRowLike = { key: string; name: string; cells: Array<{ role: string; users: unknown[] }> };
+
+/**
+ * The first changed cell that puts more than one person in a one-person role, as a message;
+ * null = fine. A cell left exactly as it was in `before` (same line, same people) is allowed.
+ */
+export function singleRoleProblem(before: PlanRowLike[], rows: PlanRowLike[]): string | null {
+  const peopleKey = (users: unknown[]) => users.map(String).sort().join(",");
+  const was = new Map<string, string>();
+  for (const r of before) for (const c of r.cells) was.set(`${r.key}|${c.role}`, peopleKey(c.users));
+  for (const r of rows) {
+    for (const c of r.cells) {
+      if (!SINGLE_PERSON_ROLES.includes(c.role) || new Set(c.users.map(String)).size <= 1) continue;
+      if (was.get(`${r.key}|${c.role}`) === peopleKey(c.users)) continue;
+      const label = MANPOWER_ROLES.find((role) => role.key === c.role)?.label ?? c.role;
+      return `${r.name}: ${label} takes one person only — pick one person for it.`;
+    }
+  }
+  return null;
+}
 export const MANPOWER_ROLE_KEYS: readonly string[] = MANPOWER_ROLES.map((r) => r.key);
 
 /** Project team roles: the plan roles plus "others" (people without a plan role). */

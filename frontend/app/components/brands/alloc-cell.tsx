@@ -169,6 +169,7 @@ export function AllocCell({
   brandsOf,
   pending,
   approved,
+  single,
 }: {
   /** "Designer for Ajmal GCC" (select label). */
   label: string;
@@ -187,6 +188,8 @@ export function AllocCell({
   pending?: boolean;
   /** The approved people (shown in the title of a pending cell). */
   approved?: string[];
+  /** A one-person role (Program / Creative / Production Lead): picking someone replaces the person there. */
+  single?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const text = people.length ? people.map((id) => firstName(nameOf(id))).join(", ") : tone === "miss" ? "nobody" : "—";
@@ -217,6 +220,7 @@ export function AllocCell({
         options={options}
         brandsOf={brandsOf}
         className={cn(CELL_TONE[tone], "block rounded-md")}
+        single={single}
         onChange={onChange}
         onClose={() => setOpen(false)}
       />
@@ -250,6 +254,7 @@ export function PersonPicker({
   onChange,
   onClose,
   showBrands = true,
+  single = false,
   children,
 }: {
   label: string;
@@ -262,6 +267,8 @@ export function PersonPicker({
   onClose: () => void;
   /** "· N brands" after each name (Brands views); off on the Manpower page. */
   showBrands?: boolean;
+  /** One person only: picking someone replaces the person there (several people already there stay until one is picked). */
+  single?: boolean;
   /** Extra fields under the list (Manpower page: not needed, open slots, note); part of the picker for closing. */
   children?: ReactNode;
 }) {
@@ -291,7 +298,8 @@ export function PersonPicker({
   const rows = list.length + 1;
   const toggle = (id: string | null) => {
     if (id === null) onChange([]);
-    else onChange(people.includes(id) ? people.filter((x) => x !== id) : [...people, id]);
+    else if (people.includes(id)) onChange(people.filter((x) => x !== id));
+    else onChange(single ? [id] : [...people, id]);
   };
 
   return (
@@ -333,7 +341,8 @@ export function PersonPicker({
           }
         }}
       />
-      <ul id={listId} role="listbox" aria-multiselectable className="max-h-48 overflow-y-auto rounded border bg-background text-xs text-foreground">
+      {single && <p className="px-0.5 text-[11px] text-muted-foreground">One person only{people.length > 1 ? " — picking someone replaces these" : ""}.</p>}
+      <ul id={listId} role="listbox" aria-multiselectable={!single} className="max-h-48 overflow-y-auto rounded border bg-background text-xs text-foreground">
         {[null, ...list].map((o, i) => {
           const on = o ? people.includes(o.id) : people.length === 0;
           return (

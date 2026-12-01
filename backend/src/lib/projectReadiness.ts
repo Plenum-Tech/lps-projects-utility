@@ -8,7 +8,7 @@ import { Task, deliverablesOf, isUncountedUnit } from "../models/Task.js";
 
 // ---------------------------------------------------------------------------
 // Project readiness (out of 100): was the project planned — its scope entered as tasks, with
-// assignees, due dates and estimates — by the cut-off?
+// assignees and due dates — by the cut-off?
 //   - retainers / projects / campaigns: the Nth working day of the project's month;
 //   - pitches: N working days after the internal briefing (the Milestone 1 meeting, else the
 //     pitch's start date, else the day it was created).
@@ -17,15 +17,16 @@ import { Task, deliverablesOf, isUncountedUnit } from "../models/Task.js";
 //   40  scope planned: deliverables of the scope that have a task (a pitch without a scope:
 //       its three steps scheduled; any other project without a scope scores 0 here)
 //   20  entered on time: tasks created by the cut-off
-//   15  tasks with an assignee
-//   15  tasks with a due date
-//   10  tasks with an estimate
+//   20  tasks with an assignee
+//   20  tasks with a due date
+// (Until Nov 2026 10 points were for tasks with an estimate; tasks carry no estimate any more —
+// hours are estimated per brand — so those points went to the assignee and due date checks.)
 // New work only (reworks and rejected extras don't count).
 // ---------------------------------------------------------------------------
 
 type Id = mongoose.Types.ObjectId;
 
-export const READINESS_WEIGHTS = { scope: 40, onTime: 20, assignee: 15, dueDate: 15, estimate: 10 } as const;
+export const READINESS_WEIGHTS = { scope: 40, onTime: 20, assignee: 20, dueDate: 20 } as const;
 export const READINESS_DEFAULTS = { retainerDay: 3, pitchDays: 2, greenFrom: 80, amberFrom: 50 } as const;
 export type ReadinessBand = "green" | "amber" | "red";
 export interface ReadinessSettings {
@@ -47,7 +48,6 @@ export interface Readiness {
     onTime: { points: number; max: number; onTime: number; tasks: number };
     assignee: { points: number; max: number; with: number; tasks: number };
     dueDate: { points: number; max: number; with: number; tasks: number };
-    estimate: { points: number; max: number; with: number; tasks: number };
   };
   tasks: number;
 }
@@ -105,8 +105,8 @@ export async function readinessOf(projects: ScoredProject[], settings?: Readines
     iteration: { $ne: "rework" },
     "overScope.status": { $ne: "rejected" },
   })
-    .select("project titleParts assignees dueDate estimateMinutes createdAt")
-    .lean<Array<{ project: Id; titleParts?: { unit?: string; quantity?: number; items?: Array<{ unit: string; n: number }> | null } | null; assignees?: Id[]; dueDate?: Date | null; estimateMinutes?: number | null; createdAt: Date }>>();
+    .select("project titleParts assignees dueDate createdAt")
+    .lean<Array<{ project: Id; titleParts?: { unit?: string; quantity?: number; items?: Array<{ unit: string; n: number }> | null } | null; assignees?: Id[]; dueDate?: Date | null; createdAt: Date }>>();
   const byProject = new Map<string, typeof tasks>();
   for (const t of tasks) byProject.set(String(t.project), [...(byProject.get(String(t.project)) ?? []), t]);
 
@@ -148,7 +148,6 @@ export async function readinessOf(projects: ScoredProject[], settings?: Readines
     const onTime = cutoffEnd ? mine.filter((t) => t.createdAt.getTime() < cutoffEnd.getTime()).length : 0;
     const withAssignee = mine.filter((t) => (t.assignees?.length ?? 0) > 0).length;
     const withDue = mine.filter((t) => Boolean(t.dueDate)).length;
-    const withEstimate = mine.filter((t) => (t.estimateMinutes ?? 0) > 0).length;
     const W = READINESS_WEIGHTS;
     const points = (weight: number, value: number) => Math.round(weight * value);
     const parts = {
@@ -156,7 +155,6 @@ export async function readinessOf(projects: ScoredProject[], settings?: Readines
       onTime: { points: points(W.onTime, share(onTime, n)), max: W.onTime, onTime, tasks: n },
       assignee: { points: points(W.assignee, share(withAssignee, n)), max: W.assignee, with: withAssignee, tasks: n },
       dueDate: { points: points(W.dueDate, share(withDue, n)), max: W.dueDate, with: withDue, tasks: n },
-      estimate: { points: points(W.estimate, share(withEstimate, n)), max: W.estimate, with: withEstimate, tasks: n },
     };
     const score = Object.values(parts).reduce((sum, part) => sum + part.points, 0);
     out.set(String(p._id), {

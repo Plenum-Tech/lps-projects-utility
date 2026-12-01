@@ -77,6 +77,14 @@ export interface IBrand extends mongoose.Document {
   leads?: mongoose.Types.ObjectId[];
   /** Monthly retainer: on the 1st of each month the brand gets that month's project (lib/retainers.ts). */
   monthlyRetainer?: boolean;
+  /**
+   * Estimated hours per month for the brand (one total; the same every month until changed): each
+   * month's logged time is compared with it. Entered by Nazeer, traffic managers and leadership,
+   * applied at once. null = not entered.
+   */
+  estimatedHours?: number | null;
+  estimatedHoursBy?: mongoose.Types.ObjectId | null;
+  estimatedHoursAt?: Date | null;
   /** What the agreement says (rows read from it + its text): the base the scope is compared with. */
   scopeAgreement?: { rows: Array<Record<string, unknown>>; text: string; sources: string[]; at: Date } | null;
   /** How close the scope rows are to the agreement (lib/scopeMatch.ts) — advice only. */
@@ -150,6 +158,9 @@ const brandSchema = new Schema<IBrand>(
     },
     leads: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [] },
     monthlyRetainer: { type: Boolean, default: false },
+    estimatedHours: { type: Number, min: 0, max: 100000, default: null },
+    estimatedHoursBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    estimatedHoursAt: { type: Date, default: null },
     scopeAgreement: { type: Schema.Types.Mixed, default: null },
     scopeMatch: { type: Schema.Types.Mixed, default: null },
     pendingSetup: { type: Schema.Types.Mixed, default: null },

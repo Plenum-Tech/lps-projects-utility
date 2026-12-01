@@ -35,7 +35,10 @@ export function InlineCellEditor({
   people,
   onChange,
   onClose,
+  single,
 }: {
+  /** A one-person role (Program / Creative / Production Lead). */
+  single?: boolean;
   label: string;
   cell: Cell | undefined;
   people: MultiSelectOption[];
@@ -59,6 +62,7 @@ export function InlineCellEditor({
       nameOf={nameOf}
       options={[]}
       showBrands={false}
+      single={single}
       className="block w-60 rounded-md border bg-card shadow-sm"
       onChange={(ids) => onChange({ ...value, users: ids, notNeeded: ids.length ? false : value.notNeeded })}
       onClose={onClose}

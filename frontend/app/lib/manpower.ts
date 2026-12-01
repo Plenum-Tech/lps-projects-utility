@@ -22,6 +22,10 @@ export const MANPOWER_ROLE_FALLBACK = [
   { key: "cmExecutive", label: "Community Management Executive" },
 ];
 
+/** Roles that take one person only on a plan line: Program Lead, Creative Lead, Production Lead (the server checks the same). */
+export const SINGLE_PERSON_ROLES: readonly string[] = ["programLead", "creativeLead", "producer"];
+export const isSingleRole = (role: string) => SINGLE_PERSON_ROLES.includes(role);
+
 /** Project team roles: the plan roles plus "Others". */
 export const TEAM_OTHERS = { key: "others", label: "Others" };
 

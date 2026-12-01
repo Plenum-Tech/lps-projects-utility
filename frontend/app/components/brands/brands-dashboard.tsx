@@ -16,7 +16,7 @@ import { useCurrentUser } from "@/hooks/use-auth";
 import { useBrandOverview } from "@/hooks/use-brand-dashboard";
 import { useScopeUnits } from "@/hooks/use-scope-units";
 import { neededRoles } from "@/lib/brand-roles";
-import { firstName } from "@/lib/manpower";
+import { firstName, isSingleRole } from "@/lib/manpower";
 import { cn } from "@/lib/utils";
 import type { BrandChecks, BrandOverviewResponse, BrandSummary } from "@/types";
 
@@ -256,6 +256,7 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
                 <th className="px-3 py-2 font-medium">Lead(s)</th>
                 <th className="px-3 py-2 font-medium" title="Program · Creative · Production Lead, from the month's manpower plan">Plan leads</th>
                 <th className="px-3 py-2 font-medium">Current projects</th>
+                <th className="px-3 py-2 font-medium" title="Hours logged on the brand in the month against its estimated hours per month">Hours (logged / estimated)</th>
               </tr>
             </thead>
             <tbody>
@@ -267,7 +268,7 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
                     onClick={() => setShowInactive((v) => !v)}
                     aria-expanded={inactiveOpen}
                   >
-                    <td colSpan={8} className="px-3 py-2 text-xs font-medium text-muted-foreground">
+                    <td colSpan={9} className="px-3 py-2 text-xs font-medium text-muted-foreground">
                       <span className="inline-flex items-center gap-1.5">
                         {inactiveOpen ? <LuChevronDown aria-hidden className="size-4" /> : <LuChevronRight aria-hidden className="size-4" />}
                         Inactive in {monthLabel(month)} — not in the month&apos;s manpower plan, no projects · {list.filter((b) => !isActiveIn(b)).length} brands
@@ -280,7 +281,7 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
                 <Fragment key={g.org || g.brands[0]!._id}>
                 {g.org && (
                   <tr className="border-b bg-muted/50">
-                    <td colSpan={8} className="px-3 py-1.5 text-xs">
+                    <td colSpan={9} className="px-3 py-1.5 text-xs">
                       <span className="font-semibold text-foreground">{g.org}</span>
                       <span className="ml-1.5 text-muted-foreground">· organisation · {g.brands.length} brand{g.brands.length === 1 ? "" : "s"}</span>
                       {g.orgBrand && g.orgBrand.projectCount > 0 && (
@@ -351,6 +352,15 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
                     <PlanLeads roles={b.roles} short className="max-w-[16rem]" />
                   </td>
                   <td className="px-3 py-2 tabular-nums">{b.current.length}</td>
+                  <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                    {b.estimatedHours === null || b.estimatedHours === undefined ? (
+                      <span className="text-muted-foreground">{b.loggedHours ? `${b.loggedHours} h / —` : "—"}</span>
+                    ) : (
+                      <span className={(b.loggedHours ?? 0) > b.estimatedHours ? "font-medium text-destructive" : undefined}>
+                        {b.loggedHours ?? 0} / {b.estimatedHours} h
+                      </span>
+                    )}
+                  </td>
                 </tr>
                 ))}
                 </Fragment>
@@ -476,6 +486,7 @@ export function BrandsAllocation({ month, data, isPending, error, refetch }: { m
                           pending={pending && !edits.isEdited(b._id, r.key)}
                           approved={approved}
                           brandsOf={brandsOf}
+                          single={isSingleRole(r.key)}
                           onChange={(ids) => edits.set(b._id, r.key, current, ids)}
                         />
                       </td>

@@ -53,7 +53,7 @@ export function ProjectReadinessReport() {
     <div className="mx-auto w-full max-w-[1400px] space-y-4 px-4 py-8 sm:px-6 lg:px-8">
       <PageHeader
         title="Project readiness"
-        description="A score out of 100 for every project and pitch: was it planned — its scope entered as tasks, with assignees, due dates and estimates — by the cut-off at the start of the month or pitch?"
+        description="A score out of 100 for every project and pitch: was it planned — its scope entered as tasks, with assignees and due dates — by the cut-off at the start of the month or pitch?"
         actions={
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             Month
@@ -151,7 +151,6 @@ export function ProjectReadinessReport() {
                       <th className={cn(th, "text-right")}>On time</th>
                       <th className={cn(th, "text-right")}>Assignee</th>
                       <th className={cn(th, "text-right")}>Due date</th>
-                      <th className={cn(th, "text-right")}>Estimate</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -174,7 +173,6 @@ export function ProjectReadinessReport() {
                         <Part points={p.parts.onTime.points} max={p.parts.onTime.max} detail={`${p.parts.onTime.onTime} of ${p.parts.onTime.tasks}`} />
                         <Part points={p.parts.assignee.points} max={p.parts.assignee.max} detail={`${p.parts.assignee.with} of ${p.parts.assignee.tasks}`} />
                         <Part points={p.parts.dueDate.points} max={p.parts.dueDate.max} detail={`${p.parts.dueDate.with} of ${p.parts.dueDate.tasks}`} />
-                        <Part points={p.parts.estimate.points} max={p.parts.estimate.max} detail={`${p.parts.estimate.with} of ${p.parts.estimate.tasks}`} />
                       </tr>
                     ))}
                   </tbody>

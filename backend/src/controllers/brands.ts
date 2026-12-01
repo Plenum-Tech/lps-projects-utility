@@ -21,7 +21,7 @@ import { notifyUsers } from "../lib/notifications.js";
 import { applyBrandScopeTextToProjects, applyBrandScopeToProjects } from "../lib/brandFlow.js";
 import { parseScopeItems, scopeText } from "../lib/scopeUnits.js";
 import { User, type IUser } from "../models/User.js";
-import { canManageBrand, canRenameBrand } from "../lib/brandAccess.js";
+import { canManageBrand, canRenameBrand, canSetBrandHours } from "../lib/brandAccess.js";
 import { isSplitSetup, runBrandSplit } from "../lib/brandSplit.js";
 import { parseAgreement, parseMatchRows, storedScopeMatch } from "../lib/scopeMatch.js";
 import { ensureBaseVersion, recordScopeVersion, scopeTextDiff } from "../lib/scopeVersions.js";
@@ -479,6 +479,44 @@ export async function afterBrandRename(brand: IBrand, oldName: string, renamePro
  * `{ name, shortName?, renameProjects? (default true) }`. Structured project names follow (codes
  * kept) when renameProjects; the brand's manpower plan lines always take the new name.
  */
+/**
+ * PATCH /api/brands/:id/estimated-hours — `{ hours }` (a number, or null to clear): the brand's
+ * estimated hours per month. Nazeer, traffic managers and leadership; applied at once.
+ */
+export async function setBrandEstimatedHours(req: Request, res: Response): Promise<void> {
+  const brand = await findBrandOr404(req, res);
+  if (!brand) return;
+  const user = req.user!;
+  if (!(await canSetBrandHours(user))) {
+    res.status(403).json({ error: "Only Nazeer, the traffic managers and leadership can enter a brand's estimated hours" });
+    return;
+  }
+  const raw = ((req.body ?? {}) as { hours?: unknown }).hours;
+  let hours: number | null = null;
+  if (raw !== null && raw !== undefined && raw !== "") {
+    const n = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 100000) {
+      res.status(400).json({ error: "Estimated hours must be a number from 0 to 100,000", field: "hours" });
+      return;
+    }
+    hours = Math.round(n * 10) / 10;
+  }
+  const before = brand.estimatedHours ?? null;
+  if (before !== hours) {
+    await Brand.updateOne({ _id: brand._id }, { $set: { estimatedHours: hours, estimatedHoursBy: user._id, estimatedHoursAt: new Date() } });
+    logActivity({
+      action: "settings_updated",
+      actor: user,
+      targetType: "brand",
+      targetId: brand._id as mongoose.Types.ObjectId,
+      targetName: brand.name,
+      details: { brand: "updated", changed: ["estimatedHours"], from: before, to: hours },
+      ip: req.ip,
+    });
+  }
+  res.json({ estimatedHours: hours });
+}
+
 export async function renameBrand(req: Request, res: Response): Promise<void> {
   const brand = await findBrandOr404(req, res);
   if (!brand) return;

@@ -205,6 +205,21 @@ export function usePatchBrand() {
   });
 }
 
+/** A brand's estimated hours per month (Nazeer, traffic managers, leadership; applied at once). null clears it. */
+export function useSetBrandHours() {
+  const invalidate = useInvalidateAll();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async ({ id, hours }: { id: string; hours: number | null }) =>
+      (await api.patch<{ estimatedHours: number | null }>(`/brands/${id}/estimated-hours`, { hours })).data,
+    onSuccess: (data) => {
+      invalidate();
+      toast.success(data.estimatedHours === null ? "Estimated hours cleared" : `Estimated hours set to ${data.estimatedHours} h per month`);
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
 export interface BrandSplitResult {
   brand: Brand;
   pendingApproval?: string;

@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { addDays, appDateKey, appDayStart } from "../lib/appTime.js";
+import { brandLoggedMinutes, monthStartOf, monthsBetween, nextMonthStartOf } from "../lib/brandHours.js";
 import { assignedBrands } from "../lib/brandTime.js";
 import { Brand } from "../models/Brand.js";
 import { Project } from "../models/Project.js";
@@ -11,8 +12,14 @@ import { User } from "../models/User.js";
 import { optionalId, parseRange } from "./timeReports.js";
 
 // ---------------------------------------------------------------------------
-// Timesheet performance (leadership): estimated time against the time actually logged, per
-// person and per task, with the time each rework took — live from the time logs.
+// Timesheet performance (leadership): each brand's estimated hours per month against the time
+// logged on it, and per person and per task the time logged, with the time each rework took —
+// live from the time logs.
+//
+// - Per brand (Nov 2026): tasks carry no estimate any more. A brand has one estimate of hours
+//   per month; everything logged on it in the months the period touches (whole months) is
+//   compared with the estimate × those months. The department filter doesn't apply here.
+// - The per-task estimate fields below are still returned for older tasks but no longer shown.
 //
 // - A task counts when time was logged on it in the period. Its actual time is everything
 //   logged on it so far (the estimate covers the whole task, not just the period).
@@ -125,7 +132,9 @@ export async function timesheetPerformance(req: Request, res: Response): Promise
     .select("name brand")
     .lean<Array<{ _id: Id; name: string; brand?: Id | null }>>();
   const projectOf = new Map(projects.map((p) => [String(p._id), p]));
-  const brandDocs = await Brand.find({}).select("name organisation").lean<Array<{ _id: Id; name: string; organisation?: string }>>();
+  const brandDocs = await Brand.find({})
+    .select("name organisation estimatedHours active status")
+    .lean<Array<{ _id: Id; name: string; organisation?: string; estimatedHours?: number | null; active?: boolean; status?: string }>>();
   const brandName = new Map(brandDocs.map((b) => [String(b._id), b.organisation && b.organisation.toLowerCase() !== b.name.toLowerCase() ? `${b.organisation} › ${b.name}` : b.name]));
   const brandOfTask = (t: TaskDoc) => (t.project ? String(projectOf.get(String(t.project))?.brand ?? "") : "");
   const inBrand = (t: TaskDoc) => !brand || brandOfTask(t) === String(brand);
@@ -237,7 +246,7 @@ export async function timesheetPerformance(req: Request, res: Response): Promise
       completedWithDue: p.due,
       taskRows: p.rows.sort((a, b) => (b.deviationPct ?? -999) - (a.deviationPct ?? -999)).slice(0, 100),
     }))
-    .sort((a, b) => (b.deviationPct ?? -999) - (a.deviationPct ?? -999) || b.actualMinutes - a.actualMinutes);
+    .sort((a, b) => b.periodMinutes - a.periodMinutes || a.user.name.localeCompare(b.user.name));
 
   // --- Per task (the original with its reworks) ----------------------------------------------
   const names = (ids: Iterable<string>) => [...ids].map((u) => userOf.get(u)?.name).filter(Boolean) as string[];
@@ -268,7 +277,35 @@ export async function timesheetPerformance(req: Request, res: Response): Promise
         status: list[list.length - 1]!.status,
       };
     })
-    .sort((a, b) => (b.deviationPct ?? -999) - (a.deviationPct ?? -999) || b.actualMinutes - a.actualMinutes);
+    .sort((a, b) => b.actualMinutes - a.actualMinutes);
+
+  // --- Per brand: the estimate per month against everything logged on the brand ----------------
+  const brandMonths = monthsBetween(dateKey(from), dateKey(to));
+  const loggedByBrand = brandMonths.length
+    ? await brandLoggedMinutes(monthStartOf(brandMonths[0]!), nextMonthStartOf(brandMonths[brandMonths.length - 1]!))
+    : new Map<string, number>();
+  const brandRows = brandDocs
+    .filter((b) => !brand || String(b._id) === String(brand))
+    .map((b) => {
+      const logged = loggedByBrand.get(String(b._id)) ?? 0;
+      const perMonth = b.estimatedHours === null || b.estimatedHours === undefined ? null : Math.round(b.estimatedHours * 60);
+      const estimatedMinutes = perMonth === null ? null : perMonth * brandMonths.length;
+      return {
+        id: String(b._id),
+        name: brandName.get(String(b._id)) ?? b.name,
+        estimatedMinutes,
+        loggedMinutes: logged,
+        usedPct: estimatedMinutes === null ? null : estimatedMinutes > 0 ? Math.round((logged / estimatedMinutes) * 100) : logged > 0 ? 999 : 0,
+        live: b.active !== false && b.status !== "rejected",
+      };
+    })
+    // Brands with an estimate or with time; a closed brand only when time was logged on it.
+    .filter((b) => b.loggedMinutes > 0 || (b.estimatedMinutes !== null && b.live))
+    .map(({ live: _live, ...b }) => b)
+    .sort((a, b) => (b.usedPct ?? -1) - (a.usedPct ?? -1) || b.loggedMinutes - a.loggedMinutes || a.name.localeCompare(b.name));
+  const withEstimate = brandRows.filter((b) => b.estimatedMinutes !== null);
+  const overBrands = withEstimate.filter((b) => b.loggedMinutes > b.estimatedMinutes!);
+  const noEstimateBrands = brandRows.filter((b) => b.estimatedMinutes === null);
 
   // --- Brand hours ---------------------------------------------------------------------------
   const months = [...new Set([dateKey(from).slice(0, 7), dateKey(to).slice(0, 7)])];
@@ -321,12 +358,33 @@ export async function timesheetPerformance(req: Request, res: Response): Promise
       reworkMinutes,
       periodMinutes,
       reworkTasks: [...seenTasks].filter((id) => docs.get(id)?.iteration === "rework").length,
+      // Per brand, over the whole months the period touches.
+      brandEstimatedMinutes: withEstimate.reduce((n, b) => n + b.estimatedMinutes!, 0),
+      brandLoggedMinutes: withEstimate.reduce((n, b) => n + b.loggedMinutes, 0),
+      brandsWithEstimate: withEstimate.length,
+      brandsOver: overBrands.length,
+      brandsNoEstimate: noEstimateBrands.length,
+      noEstimateMinutes: noEstimateBrands.reduce((n, b) => n + b.loggedMinutes, 0),
     },
+    brandMonths,
+    brands: brandRows,
     people: personRows,
     tasks: familyRows.slice(0, 300),
     taskCount: familyRows.length,
     brandHours,
     flags: {
+      brandsOver: {
+        count: overBrands.length,
+        top: [...overBrands]
+          .sort((a, b) => b.loggedMinutes - b.estimatedMinutes! - (a.loggedMinutes - a.estimatedMinutes!))
+          .slice(0, 5)
+          .map((b) => ({ id: b.id, name: b.name, estimatedMinutes: b.estimatedMinutes!, loggedMinutes: b.loggedMinutes })),
+      },
+      brandsNoEstimate: {
+        count: noEstimateBrands.length,
+        minutes: noEstimateBrands.reduce((n, b) => n + b.loggedMinutes, 0),
+        top: [...noEstimateBrands].sort((a, b) => b.loggedMinutes - a.loggedMinutes).slice(0, 5).map((b) => ({ id: b.id, name: b.name, loggedMinutes: b.loggedMinutes })),
+      },
       overEstimate: {
         count: wayOver.length,
         top: wayOver

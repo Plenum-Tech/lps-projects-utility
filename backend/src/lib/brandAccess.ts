@@ -46,6 +46,16 @@ export function canRenameBrand(user: IUser): boolean {
   return isLeadershipUser(user) || user.role === "admin";
 }
 
+/**
+ * Who may enter a brand's estimated hours per month (applied at once, no approval): the brand
+ * creators (Nazeer), the traffic managers (Delivery settings) and leadership.
+ */
+export async function canSetBrandHours(user: IUser): Promise<boolean> {
+  if (canCreateBrand(user) || isLeadershipUser(user)) return true;
+  const { getDeliverySettings } = await import("./delivery/settings.js");
+  return (await getDeliverySettings()).trafficManagers.includes(String(user._id));
+}
+
 export function requireBrandRenamer(req: Request, res: Response, next: NextFunction): void {
   if (!req.user || !canRenameBrand(req.user)) {
     res.status(403).json({ error: "Only an admin can rename a brand" });

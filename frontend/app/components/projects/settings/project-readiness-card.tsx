@@ -72,7 +72,7 @@ export function ProjectReadinessCard() {
           Project readiness
         </CardTitle>
         <CardDescription>
-          The readiness score (out of 100) checks that a project was planned — its scope entered as tasks, with assignees, due dates and estimates — by these cut-offs. Leadership sets them.
+          The readiness score (out of 100) checks that a project was planned — its scope entered as tasks, with assignees and due dates — by these cut-offs. Leadership sets them.
         </CardDescription>
       </CardHeader>
       <CardContent>

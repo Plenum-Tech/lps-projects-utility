@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { logActivity } from "../lib/activityLog.js";
-import { canCreateBrand, canManageBrand, canRenameBrand } from "../lib/brandAccess.js";
+import { canCreateBrand, canManageBrand, canRenameBrand, canSetBrandHours } from "../lib/brandAccess.js";
+import { brandLoggedMinutes } from "../lib/brandHours.js";
 import { runBrandSplit, type BrandSplitSetup } from "../lib/brandSplit.js";
 import { isDuplicateKeyError } from "../lib/errors.js";
 import { copyGridFsFile, deleteFromGridFs, openGridFsDownload, uploadToGridFs } from "../lib/gridfs.js";
@@ -202,6 +203,9 @@ async function monthContext(month: string, user: IUser, onlyBrand?: mongoose.Typ
     }
   }
 
+  // Hours logged on each brand in the month: time on its projects (archived ones too) and brand time.
+  const loggedMinutes = await brandLoggedMinutes(monthStart(month), nextMonthStart(month));
+
   const rowNames = new Map(rows.map((r) => [r.key, r.name]));
   const summaries = brands.map((b) => {
     const id = String(b._id);
@@ -222,6 +226,9 @@ async function monthContext(month: string, user: IUser, onlyBrand?: mongoose.Typ
       status: b.status ?? "approved",
       isPitch: Boolean(b.isPitch),
       monthlyRetainer: Boolean(b.monthlyRetainer),
+      // Estimated hours per month (null = not entered) against the hours logged in this month.
+      estimatedHours: b.estimatedHours ?? null,
+      loggedHours: Math.round(((loggedMinutes.get(id) ?? 0) / 60) * 10) / 10,
       // The month the brand was created (brands carry over; no month tag of their own).
       createdAt: (b as { createdAt?: Date }).createdAt ?? null,
       // Brands carry over month to month: every active brand counts (no month tagging).
@@ -274,6 +281,7 @@ async function permissions(user: IUser) {
     canCreate: canCreateBrand(user),
     canManage: canManageBrand(user),
     canRename: canRenameBrand(user),
+    canSetHours: await canSetBrandHours(user),
     canEditPlan: canEditManpower(user),
     canApprove: await isProjectApprover(user._id as mongoose.Types.ObjectId),
     // Plan saves are approved at once (leadership); else they wait for approval and edits start from the pending version.

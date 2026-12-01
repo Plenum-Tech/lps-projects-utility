@@ -17,31 +17,33 @@ import { cn } from "@/lib/utils";
 import type { TimesheetPerformance } from "@/types";
 
 // ---------------------------------------------------------------------------
-// Timesheet performance (leadership): estimated time against the time actually logged, per
-// person and per task, the time each rework took, and brand hours. Live from the time logs.
+// Timesheet performance (leadership): each brand's estimated hours per month against the time
+// logged on it, the time logged per person and per task with the time each rework took, and
+// brand hours. Tasks carry no estimate of their own (Nov 2026). Live from the time logs.
 // ---------------------------------------------------------------------------
 
-type View = "people" | "tasks" | "brands";
+type View = "estimate" | "people" | "tasks" | "brands";
 type Settings = TimesheetPerformance["settings"];
 
-const signed = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
+const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+const usedText = (pct: number) => (pct > 900 ? "over" : `${pct}%`);
 
-/** Deviation: green within 5%, amber up to the red line, red beyond it. */
-function DeviationPill({ value, redAt }: { value: number | null; redAt: number }) {
-  if (value === null) return <span className="text-muted-foreground">—</span>;
+/** Share of the brand's estimate used: green, amber from 90%, red over 100%. */
+function UsedPill({ value }: { value: number | null }) {
+  if (value === null) return <span className="text-xs text-muted-foreground">no estimate</span>;
   return (
     <span
       className={cn(
         "inline-flex rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums",
-        value > redAt ? "bg-critical/10 text-critical" : value > 5 ? "bg-warn/10 text-warn" : "bg-good/10 text-good",
+        value > 100 ? "bg-critical/10 text-critical" : value >= 90 ? "bg-warn/10 text-warn" : "bg-good/10 text-good",
       )}
     >
-      {signed(value)}
+      {usedText(value)}
     </span>
   );
 }
 
-/** Estimate (grey) with the actual on top (green within it, red over it), on a shared scale. */
+/** Estimate (grey) with the logged time on top (green within it, red over it), on a shared scale. */
 function EstimateBar({ estimate, actual, max }: { estimate: number; actual: number; max: number }) {
   const width = (n: number) => `${max > 0 ? Math.min(100, (n / max) * 100) : 0}%`;
   return (
@@ -76,23 +78,62 @@ const th = "px-3 py-2 text-left text-xs font-semibold tracking-wide whitespace-n
 const td = "px-3 py-2 align-middle";
 const num = "px-3 py-2 text-right align-middle whitespace-nowrap tabular-nums";
 
+/** Each brand's estimate for the months covered against everything logged on it. */
+function BrandEstimateTable({ data }: { data: TimesheetPerformance }) {
+  if (data.brands.length === 0) {
+    return <EmptyState icon={LuGauge} title="No brand hours to compare" description="No brand has estimated hours or logged time in these months. Estimated hours are entered on the brand's page." className="py-10" />;
+  }
+  const max = Math.max(1, ...data.brands.map((b) => Math.max(b.estimatedMinutes ?? 0, b.loggedMinutes)));
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[800px] text-sm">
+        <thead className="border-y bg-muted/40">
+          <tr>
+            <th className={th}>Brand</th>
+            <th className={cn(th, "text-right")} title="The brand's estimated hours per month, for the months covered">Estimated</th>
+            <th className={cn(th, "text-right")} title="Time logged on the brand's tasks and as brand time, approved and waiting">Logged</th>
+            <th className={th}>Estimate vs logged</th>
+            <th className={cn(th, "text-right")}>Used</th>
+            <th className={cn(th, "text-right")}>Left / over</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {data.brands.map((b) => {
+            const gap = b.estimatedMinutes === null ? null : b.estimatedMinutes - b.loggedMinutes;
+            return (
+              <tr key={b.id}>
+                <td className={td}>
+                  <Link to={`/brands/${b.id}`} className="font-medium hover:underline">
+                    {b.name}
+                  </Link>
+                </td>
+                <td className={num}>{b.estimatedMinutes === null ? <span className="text-xs text-muted-foreground">not entered</span> : formatMinutes(b.estimatedMinutes)}</td>
+                <td className={num}>{formatMinutes(b.loggedMinutes)}</td>
+                <td className={td}>{b.estimatedMinutes === null ? <span className="text-xs text-muted-foreground">—</span> : <EstimateBar estimate={b.estimatedMinutes} actual={b.loggedMinutes} max={max} />}</td>
+                <td className={num}><UsedPill value={b.usedPct} /></td>
+                <td className={num}>
+                  {gap === null ? "—" : gap >= 0 ? `${formatMinutes(gap)} left` : <span className="font-medium text-critical">{formatMinutes(-gap)} over</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function PeopleTable({ data }: { data: TimesheetPerformance }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const max = Math.max(1, ...data.people.map((p) => Math.max(p.estimatedMinutes, p.actualMinutes)));
-  const redAt = data.settings.overEstimatePct;
   if (data.people.length === 0) return <EmptyState icon={LuGauge} title="No task time in this period" description="Nobody logged time on a task between these dates." className="py-10" />;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[1000px] text-sm">
+      <table className="w-full min-w-[800px] text-sm">
         <thead className="border-y bg-muted/40">
           <tr>
             <th className={th}>Person</th>
             <th className={cn(th, "text-right")}>Tasks</th>
-            <th className={cn(th, "text-right")}>Estimated</th>
-            <th className={cn(th, "text-right")}>Actual</th>
-            <th className={th}>Estimate vs actual</th>
-            <th className={cn(th, "text-right")}>Deviation</th>
-            <th className={cn(th, "text-right")}>Over estimate</th>
+            <th className={cn(th, "text-right")} title="Time logged on tasks in the period">Logged</th>
             <th className={cn(th, "text-right")}>Rework time</th>
             <th className={cn(th, "text-right")} title="Original = 1; each rework adds one">Avg iterations</th>
             <th className={cn(th, "text-right")} title="Completed tasks with a due date that finished on or before it">On time</th>
@@ -120,21 +161,8 @@ function PeopleTable({ data }: { data: TimesheetPerformance }) {
                       </span>
                     </span>
                   </td>
-                  <td className={num}>
-                    {p.tasks}
-                    {p.noEstimate > 0 && <span className="block text-xs text-muted-foreground">{p.noEstimate} no estimate</span>}
-                  </td>
-                  <td className={num}>{p.comparedTasks ? formatMinutes(p.estimatedMinutes) : "—"}</td>
-                  <td className={num}>{p.comparedTasks ? formatMinutes(p.actualMinutes) : "—"}</td>
-                  <td className={td}>{p.comparedTasks ? <EstimateBar estimate={p.estimatedMinutes} actual={p.actualMinutes} max={max} /> : <span className="text-xs text-muted-foreground">no estimates</span>}</td>
-                  <td className={num}><DeviationPill value={p.deviationPct} redAt={redAt} /></td>
-                  <td className={num}>
-                    {p.comparedTasks ? (
-                      <>
-                        {p.overEstimate} <span className="text-xs text-muted-foreground">of {p.comparedTasks}</span>
-                      </>
-                    ) : "—"}
-                  </td>
+                  <td className={num}>{p.tasks}</td>
+                  <td className={num}>{formatMinutes(p.periodMinutes)}</td>
                   <td className={num}>
                     {formatMinutes(p.reworkMinutes)}{" "}
                     <span className="text-xs text-muted-foreground">{p.periodMinutes > 0 ? Math.round((p.reworkMinutes / p.periodMinutes) * 100) : 0}%</span>
@@ -155,37 +183,35 @@ function PeopleTable({ data }: { data: TimesheetPerformance }) {
                 </tr>
                 {isOpen && (
                   <tr>
-                    <td colSpan={10} className="bg-muted/20 px-4 py-3">
+                    <td colSpan={6} className="bg-muted/20 px-4 py-3">
                       <p className="mb-2 text-xs font-medium">
-                        {p.user.name} — tasks with time in the period{p.tasks > p.taskRows.length ? ` (first ${p.taskRows.length} of ${p.tasks})` : ""}, their share of each estimate against their own time
+                        {p.user.name} — tasks with time in the period{p.tasks > p.taskRows.length ? ` (first ${p.taskRows.length} of ${p.tasks})` : ""}, with all their own time on each
                       </p>
                       <table className="w-full text-sm">
                         <thead>
                           <tr>
                             <th className={th}>Task</th>
                             <th className={th}>Brand</th>
-                            <th className={cn(th, "text-right")}>Estimated</th>
-                            <th className={cn(th, "text-right")}>Actual</th>
-                            <th className={cn(th, "text-right")}>Deviation</th>
+                            <th className={cn(th, "text-right")}>Logged</th>
                             <th className={cn(th, "text-right")}>Iterations</th>
                             <th className={th}>Status</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y">
-                          {p.taskRows.map((t) => (
-                            <tr key={t.id}>
-                              <td className={td}>
-                                <TaskLink id={t.id} code={t.code} title={t.title} />
-                                {t.rework && <span className="ml-1.5 rounded bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn">Rework</span>}
-                              </td>
-                              <td className={cn(td, "text-xs text-muted-foreground")}>{t.brand || "—"}</td>
-                              <td className={num}>{t.estimate === null ? <span className="text-xs text-muted-foreground">no estimate</span> : formatMinutes(t.estimate)}</td>
-                              <td className={num}>{formatMinutes(t.actual)}</td>
-                              <td className={num}><DeviationPill value={t.deviationPct} redAt={redAt} /></td>
-                              <td className={num}>{t.iterations}</td>
-                              <td className={cn(td, "text-xs text-muted-foreground")}>{statusLabel(t.status)}</td>
-                            </tr>
-                          ))}
+                          {[...p.taskRows]
+                            .sort((a, b) => b.actual - a.actual)
+                            .map((t) => (
+                              <tr key={t.id}>
+                                <td className={td}>
+                                  <TaskLink id={t.id} code={t.code} title={t.title} />
+                                  {t.rework && <span className="ml-1.5 rounded bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn">Rework</span>}
+                                </td>
+                                <td className={cn(td, "text-xs text-muted-foreground")}>{t.brand || "—"}</td>
+                                <td className={num}>{formatMinutes(t.actual)}</td>
+                                <td className={num}>{t.iterations}</td>
+                                <td className={cn(td, "text-xs text-muted-foreground")}>{statusLabel(t.status)}</td>
+                              </tr>
+                            ))}
                         </tbody>
                       </table>
                     </td>
@@ -201,18 +227,15 @@ function PeopleTable({ data }: { data: TimesheetPerformance }) {
 }
 
 function TasksTable({ data }: { data: TimesheetPerformance }) {
-  const redAt = data.settings.overEstimatePct;
   if (data.tasks.length === 0) return <EmptyState icon={LuGauge} title="No task time in this period" description="Nobody logged time on a task between these dates." className="py-10" />;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[1000px] text-sm">
+      <table className="w-full min-w-[800px] text-sm">
         <thead className="border-y bg-muted/40">
           <tr>
             <th className={th}>Task</th>
             <th className={th}>Done by</th>
-            <th className={cn(th, "text-right")} title="The original task's estimate">Estimated</th>
-            <th className={cn(th, "text-right")} title="All the time logged on the task and its reworks">Actual</th>
-            <th className={cn(th, "text-right")}>Deviation</th>
+            <th className={cn(th, "text-right")} title="All the time logged on the task and its reworks">Logged</th>
             <th className={th}>Time per iteration</th>
             <th className={th}>Status</th>
           </tr>
@@ -225,9 +248,7 @@ function TasksTable({ data }: { data: TimesheetPerformance }) {
                 {t.brand && <span className="block text-xs text-muted-foreground">{t.brand}</span>}
               </td>
               <td className={cn(td, "max-w-48 text-xs text-muted-foreground")}>{t.doers.join(", ") || "—"}</td>
-              <td className={num}>{t.estimateMinutes === null ? <span className="text-xs text-muted-foreground">no estimate</span> : formatMinutes(t.estimateMinutes)}</td>
               <td className={num}>{formatMinutes(t.actualMinutes)}</td>
-              <td className={num}><DeviationPill value={t.deviationPct} redAt={redAt} /></td>
               <td className={td}>
                 <span className="flex flex-wrap gap-1">
                   {t.iterations.map((it, i) => (
@@ -246,7 +267,7 @@ function TasksTable({ data }: { data: TimesheetPerformance }) {
           ))}
         </tbody>
       </table>
-      {data.taskCount > data.tasks.length && <p className="px-4 py-2 text-xs text-muted-foreground">Showing the first {data.tasks.length} of {data.taskCount} tasks, worst deviation first.</p>}
+      {data.taskCount > data.tasks.length && <p className="px-4 py-2 text-xs text-muted-foreground">Showing the first {data.tasks.length} of {data.taskCount} tasks, most time first.</p>}
     </div>
   );
 }
@@ -299,10 +320,9 @@ function BrandHoursTable({ data }: { data: TimesheetPerformance }) {
   );
 }
 
-/** The two thresholds (leadership sets them for everyone). */
+/** The iteration threshold (leadership sets it for everyone). */
 function Thresholds({ settings }: { settings: Settings }) {
   const [open, setOpen] = useState(false);
-  const [pct, setPct] = useState(String(settings.overEstimatePct));
   const [iterations, setIterations] = useState(String(settings.iterationFlag));
   const update = useUpdatePerformanceSettings();
   if (!open) {
@@ -312,31 +332,25 @@ function Thresholds({ settings }: { settings: Settings }) {
         variant="outline"
         size="sm"
         onClick={() => {
-          setPct(String(settings.overEstimatePct));
           setIterations(String(settings.iterationFlag));
           setOpen(true);
         }}
       >
         <LuSettings2 aria-hidden />
-        Thresholds: over {settings.overEstimatePct}% · {settings.iterationFlag}+ iterations
+        Flag from iteration {settings.iterationFlag}
       </Button>
     );
   }
-  const pctNumber = Number(pct);
   const iterationsNumber = Number(iterations);
-  const valid = Number.isInteger(pctNumber) && pctNumber >= 1 && pctNumber <= 500 && Number.isInteger(iterationsNumber) && iterationsNumber >= 2 && iterationsNumber <= 10;
+  const valid = Number.isInteger(iterationsNumber) && iterationsNumber >= 2 && iterationsNumber <= 10;
   return (
     <form
       className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) update.mutate({ overEstimatePct: pctNumber, iterationFlag: iterationsNumber }, { onSuccess: () => setOpen(false) });
+        if (valid) update.mutate({ overEstimatePct: settings.overEstimatePct, iterationFlag: iterationsNumber }, { onSuccess: () => setOpen(false) });
       }}
     >
-      <label className="flex items-center gap-1.5">
-        Red when over estimate by more than
-        <Input type="number" min={1} max={500} value={pct} onChange={(e) => setPct(e.target.value)} className="h-7 w-16" aria-label="Over-estimate threshold (%)" />%
-      </label>
       <label className="flex items-center gap-1.5">
         Flag a task on iteration
         <Input type="number" min={2} max={10} value={iterations} onChange={(e) => setIterations(e.target.value)} className="h-7 w-14" aria-label="Iteration threshold" />
@@ -358,28 +372,34 @@ function Flags({ data }: { data: TimesheetPerformance }) {
   return (
     <div className="grid gap-3 p-4 pt-0 md:grid-cols-3">
       <div className={box}>
-        <p className={cn("text-sm font-semibold", flags.overEstimate.count > 0 ? "text-critical" : "text-good")}>
-          {flags.overEstimate.count} task{flags.overEstimate.count === 1 ? "" : "s"} more than {settings.overEstimatePct}% over estimate
+        <p className={cn("text-sm font-semibold", flags.brandsOver.count > 0 ? "text-critical" : "text-good")}>
+          {flags.brandsOver.count} brand{flags.brandsOver.count === 1 ? "" : "s"} over the estimated hours
         </p>
         <ul className="mt-1.5 space-y-1 text-sm">
-          {flags.overEstimate.top.map((t) => (
-            <li key={t.id}>
-              <TaskLink id={t.id} code={t.code} title={t.title} />
+          {flags.brandsOver.top.map((b) => (
+            <li key={b.id}>
+              <Link to={`/brands/${b.id}`} className="hover:underline">
+                {b.name}
+              </Link>
               <span className="block text-xs text-muted-foreground">
-                {t.brand ? `${t.brand} · ` : ""}est {formatMinutes(t.estimateMinutes)}, actual {formatMinutes(t.actualMinutes)}
+                est {formatMinutes(b.estimatedMinutes)}, logged {formatMinutes(b.loggedMinutes)} — {formatMinutes(b.loggedMinutes - b.estimatedMinutes)} over
               </span>
             </li>
           ))}
         </ul>
       </div>
       <div className={box}>
-        <p className={cn("text-sm font-semibold", flags.noEstimate.count > 0 ? "text-warn" : "text-good")}>
-          {flags.noEstimate.count} task{flags.noEstimate.count === 1 ? "" : "s"} with time but no estimate
+        <p className={cn("text-sm font-semibold", flags.brandsNoEstimate.count > 0 ? "text-warn" : "text-good")}>
+          {flags.brandsNoEstimate.count} brand{flags.brandsNoEstimate.count === 1 ? "" : "s"} with time but no estimated hours
         </p>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          {flags.noEstimate.count > 0 ? `${formatMinutes(flags.noEstimate.minutes)} logged on them can't be compared.` : "Every task with time has an estimate."}
+          {flags.brandsNoEstimate.count > 0
+            ? `${formatMinutes(flags.brandsNoEstimate.minutes)} logged on them can't be compared. Enter the hours on the brand's page.`
+            : "Every brand with time has estimated hours."}
         </p>
-        {flags.noEstimate.people.length > 0 && <p className="mt-1 text-sm">Most: {flags.noEstimate.people.map((p) => `${p.name} (${p.tasks})`).join(", ")}</p>}
+        {flags.brandsNoEstimate.top.length > 0 && (
+          <p className="mt-1 text-sm">Most: {flags.brandsNoEstimate.top.map((b) => `${b.name} (${formatMinutes(b.loggedMinutes)})`).join(", ")}</p>
+        )}
       </div>
       <div className={box}>
         <p className={cn("text-sm font-semibold", flags.iterations.count > 0 ? "text-warn" : "text-good")}>
@@ -404,7 +424,7 @@ function Flags({ data }: { data: TimesheetPerformance }) {
 export function TimesheetPerformancePage() {
   const initial: TimesheetPerformanceParams = useMemo(() => ({ from: monthStartKey(), to: todayKey(), department: "", brand: "" }), []);
   const [filters, setFilters] = useState<TimesheetPerformanceParams>(initial);
-  const [view, setView] = useState<View>("people");
+  const [view, setView] = useState<View>("estimate");
   const report = useTimesheetPerformance(filters);
   const brands = useBrands();
   const brandOptions = useMemo(
@@ -421,12 +441,15 @@ export function TimesheetPerformancePage() {
   }, []);
   const data = report.data;
   const t = data?.totals;
+  // The brand comparison is by whole month: the months the period touches.
+  const months = data && data.brandMonths.length > 0 ? (data.brandMonths.length === 1 ? monthName(data.brandMonths[0]!) : `${monthName(data.brandMonths[0]!)} – ${monthName(data.brandMonths[data.brandMonths.length - 1]!)}`) : "";
+  const used = t && t.brandEstimatedMinutes > 0 ? Math.round((t.brandLoggedMinutes / t.brandEstimatedMinutes) * 100) : null;
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-4 px-4 py-8 sm:px-6 lg:px-8">
       <PageHeader
         title="Timesheet performance"
-        description="Estimated time against the time actually logged, by person and by task, with the time each rework took. Updated as time is logged."
+        description="Each brand's estimated hours against the time logged on it, the time logged by person and by task, and the time each rework took. Updated as time is logged."
         actions={<TimeNav current="/timesheet/performance" />}
       />
 
@@ -444,13 +467,21 @@ export function TimesheetPerformancePage() {
       ) : (
         <div className={cn("space-y-4 transition-opacity", report.isPlaceholderData && "opacity-60")}>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Tile label="Estimated" value={formatMinutes(t.estimatedMinutes)} note={`on ${t.tasksWithEstimate} of ${t.tasks} tasks (the rest have no estimate)`} />
-            <Tile label="Actual logged" value={formatMinutes(t.actualMinutes)} note="on the same tasks, all time logged so far" />
             <Tile
-              label="Deviation"
-              value={t.deviationPct === null ? "—" : signed(t.deviationPct)}
-              note={t.deviationPct === null ? "no estimates to compare" : `${formatMinutes(Math.abs(t.actualMinutes - t.estimatedMinutes))} ${t.actualMinutes >= t.estimatedMinutes ? "over" : "under"} the estimates`}
-              tone={t.deviationPct === null ? undefined : t.deviationPct > data.settings.overEstimatePct ? "bad" : t.deviationPct > 5 ? "warn" : "good"}
+              label="Brand estimate"
+              value={formatMinutes(t.brandEstimatedMinutes)}
+              note={`${t.brandsWithEstimate} brand${t.brandsWithEstimate === 1 ? "" : "s"} with estimated hours · ${months}`}
+            />
+            <Tile label="Logged on them" value={formatMinutes(t.brandLoggedMinutes)} note={`on the same brands in ${months}, approved and waiting`} />
+            <Tile
+              label="Estimate used"
+              value={used === null ? "—" : usedText(used)}
+              note={
+                used === null
+                  ? "no brand has estimated hours yet"
+                  : `${formatMinutes(Math.abs(t.brandEstimatedMinutes - t.brandLoggedMinutes))} ${t.brandLoggedMinutes > t.brandEstimatedMinutes ? "over" : "left"}`
+              }
+              tone={used === null ? undefined : used > 100 ? "bad" : used >= 90 ? "warn" : "good"}
             />
             <Tile
               label="Rework time"
@@ -458,10 +489,10 @@ export function TimesheetPerformancePage() {
               note={`${t.periodMinutes > 0 ? Math.round((t.reworkMinutes / t.periodMinutes) * 100) : 0}% of task time in the period · ${t.reworkTasks} rework task${t.reworkTasks === 1 ? "" : "s"}`}
             />
             <Tile
-              label="Tasks over estimate"
-              value={String(t.tasksOverEstimate)}
-              note={`${t.tasksWithEstimate > 0 ? Math.round((t.tasksOverEstimate / t.tasksWithEstimate) * 100) : 0}% of estimated tasks · ${t.tasksWayOver} by more than ${data.settings.overEstimatePct}%`}
-              tone={t.tasksWayOver > 0 ? "bad" : undefined}
+              label="Brands over estimate"
+              value={String(t.brandsOver)}
+              note={`of ${t.brandsWithEstimate} with estimated hours · ${t.brandsNoEstimate} with time but no estimate`}
+              tone={t.brandsOver > 0 ? "bad" : undefined}
             />
           </div>
 
@@ -470,6 +501,7 @@ export function TimesheetPerformancePage() {
               <span className="inline-flex overflow-hidden rounded-md border" role="group" aria-label="View">
                 {(
                   [
+                    ["estimate", "By brand"],
                     ["people", "By person"],
                     ["tasks", "By task"],
                     ["brands", "Brand hours"],
@@ -487,15 +519,17 @@ export function TimesheetPerformancePage() {
                 ))}
               </span>
               <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-                {view === "people"
-                  ? "Tasks each person logged time on in the period. A task's estimate is shared by the people who logged on it, in proportion to their time. Deviation = (actual − estimated) ÷ estimated. Click a row for the tasks."
-                  : view === "tasks"
-                    ? "Each task with its reworks as one row: the original estimate against all the time spent, worst deviation first."
-                    : "Program, community and brand leads log hours per brand, not per task, so there is no estimate to compare."}
+                {view === "estimate"
+                  ? `A brand's estimated hours per month against all the time logged on it — on its tasks and as brand time — in ${months} (whole month${data.brandMonths.length === 1 ? "" : "s"}; the department filter doesn't apply). The hours are entered on the brand's page.`
+                  : view === "people"
+                    ? "Tasks each person logged time on in the period, with their rework time, iterations and on-time rate. Click a row for the tasks."
+                    : view === "tasks"
+                      ? "Each task with its reworks as one row: all the time spent and the time of each iteration, most time first."
+                      : "Program, community and brand leads log hours per brand, not per task. This time counts against the brand's estimate too."}
               </p>
               <Thresholds settings={data.settings} />
             </div>
-            {view === "people" ? <PeopleTable data={data} /> : view === "tasks" ? <TasksTable data={data} /> : <BrandHoursTable data={data} />}
+            {view === "estimate" ? <BrandEstimateTable data={data} /> : view === "people" ? <PeopleTable data={data} /> : view === "tasks" ? <TasksTable data={data} /> : <BrandHoursTable data={data} />}
           </section>
 
           <section className="rounded-xl border bg-card">

@@ -22,7 +22,7 @@ import { useAssignableUsers } from "@/hooks/use-task-meta";
 import { useToast } from "@/hooks/use-toast";
 import { formatDateTime, formatTimeOfDay } from "@/lib/format";
 import { clearPlanDraft, readPlanDraft, writePlanDraft, type StoredPlanDraft } from "@/lib/manpower-draft";
-import { MANPOWER_ROLE_FALLBACK, newRowKey, shiftMonth } from "@/lib/manpower";
+import { MANPOWER_ROLE_FALLBACK, isSingleRole, newRowKey, shiftMonth } from "@/lib/manpower";
 import { namingMonthLabel } from "@/lib/projects";
 import { todayKey } from "@/lib/tasks";
 import type { ManpowerPlanResponse, ManpowerRowInput, ManpowerSection } from "@/types";
@@ -696,6 +696,7 @@ export function ManpowerPage() {
                   label={`${role.label} on ${row.name}`}
                   cell={row.cells.find((c) => c.role === role.key)}
                   people={peopleOptions}
+                  single={isSingleRole(role.key)}
                   onChange={(value) => applyCell(row.key, role.key, value)}
                   onClose={() => setCellEdit(null)}
                 />

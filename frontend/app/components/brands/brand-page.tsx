@@ -27,10 +27,12 @@ import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage } from "@/lib/api";
 import { neededRoles, unitRole } from "@/lib/brand-roles";
 import { PlanLeads } from "@/components/brands/plan-leads";
+import { BrandHours } from "@/components/brands/brand-hours";
 import { downloadFromApi } from "@/lib/download";
 import { formatDate, formatTimeOfDay } from "@/lib/format";
 import { defaultScopeUnit, SCOPE_LANGUAGES, scopeUnitOptions } from "@/lib/scope";
 import { diffScope } from "@/lib/scope-diff";
+import { isSingleRole } from "@/lib/manpower";
 import { cn } from "@/lib/utils";
 import type { BrandDetailResponse, BrandMoveItem, BrandScopeItem, BrandScopeRequest, BrandScopeVersion, ScopeExtraction, StatedTotal } from "@/types";
 
@@ -982,6 +984,7 @@ export function BrandPage({ id, month, onMonth }: { id: string; month: string; o
         pending={pending && !edits.isEdited(b._id, role)}
         approved={approved}
         brandsOf={brandsOf}
+        single={isSingleRole(role)}
         onChange={(ids) => edits.set(b._id, role, current, ids)}
       />
     );
@@ -1032,6 +1035,7 @@ export function BrandPage({ id, month, onMonth }: { id: string; month: string; o
             <span className="font-medium">Leads in {monthLabel(month)}&apos;s plan:</span>
             <PlanLeads roles={b.roles} />
           </p>
+          <BrandHours brandId={b._id} estimated={b.estimatedHours} logged={b.loggedHours ?? 0} monthName={monthLabel(month)} canSet={Boolean(data.canSetHours)} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker month={month} onChange={onMonth} />

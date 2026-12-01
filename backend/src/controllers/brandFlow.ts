@@ -5,7 +5,7 @@ import { logActivity } from "../lib/activityLog.js";
 import { isDuplicateKeyError } from "../lib/errors.js";
 import { deleteFromGridFs, uploadToGridFs } from "../lib/gridfs.js";
 import type { BrandSetup } from "../lib/brandFlow.js";
-import { MANPOWER_ROLE_KEYS, MANPOWER_ROLES, TEAM_ROLE_KEYS } from "../lib/manpowerRoles.js";
+import { MANPOWER_ROLE_KEYS, MANPOWER_ROLES, SINGLE_PERSON_ROLES, TEAM_ROLE_KEYS } from "../lib/manpowerRoles.js";
 import { isProjectApprover } from "../lib/projectApproval.js";
 import { extractScope, parseLooseDate } from "../lib/scopeExtract.js";
 import { Brand, brandNameKey, BRAND_LIMITS, type IBrand } from "../models/Brand.js";
@@ -339,6 +339,9 @@ function parseSetup(raw: Record<string, unknown>, isPitch: boolean): BrandSetup 
     const role = str(entry?.role);
     if (!TEAM_ROLE_KEYS.includes(role)) throw new FieldError("team", "team has an unknown role");
     const users = ids(entry.users, "team");
+    if (users.length > 1 && SINGLE_PERSON_ROLES.includes(role)) {
+      throw new FieldError("team", `${MANPOWER_ROLES.find((r) => r.key === role)?.label ?? role} takes one person only — pick one person for it`);
+    }
     if (users.length && !team.some((t) => t.role === role)) team.push({ role, users });
   }
   if (!isPitch) {

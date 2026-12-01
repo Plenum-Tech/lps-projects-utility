@@ -29,7 +29,7 @@ import { useTeamLoad } from "@/hooks/use-team-load";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage } from "@/lib/api";
 import { rolesFromScope } from "@/lib/brand-roles";
-import { MANPOWER_ROLE_FALLBACK } from "@/lib/manpower";
+import { MANPOWER_ROLE_FALLBACK, isSingleRole } from "@/lib/manpower";
 import { defaultScopeUnit, SCOPE_LANGUAGES, scopeUnitOptions } from "@/lib/scope";
 import { useScopeUnits } from "@/hooks/use-scope-units";
 import { isComposedPrefixOnly, stripComposedPrefix } from "@/lib/projects";
@@ -273,7 +273,8 @@ export function BrandFlowDialog({ open, onOpenChange }: { open: boolean; onOpenC
     setNotNeeded((list) => list.filter((r) => r !== role));
     setTeam((t) => {
       const list = t[role] ?? [];
-      return { ...t, [role]: list.includes(id) ? list.filter((x) => x !== id) : [...list, id] };
+      // Program / Creative / Production Lead take one person: picking someone replaces the person there.
+      return { ...t, [role]: list.includes(id) ? list.filter((x) => x !== id) : isSingleRole(role) ? [id] : [...list, id] };
     });
   }
 
@@ -811,6 +812,7 @@ export function BrandFlowDialog({ open, onOpenChange }: { open: boolean; onOpenC
                         <p className="text-sm font-medium">
                           {r.label}
                           {picked.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({picked.length})</span>}
+                          {isSingleRole(r.key) && <span className="ml-1.5 text-xs font-normal text-muted-foreground">· one person only</span>}
                         </p>
                         <span className="flex flex-wrap items-center gap-2">
                           {r.why ? (

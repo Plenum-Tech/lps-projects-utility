@@ -13,7 +13,7 @@ import { scopeTotals, type ScopeItem } from "../lib/scopeUnits.js";
 import { updateProjectCore } from "./projects.js";
 import type { IUser } from "../models/User.js";
 import { projectMonth } from "../lib/projectExpiry.js";
-import { MANPOWER_LIMITS, MANPOWER_ROLE_KEYS, MANPOWER_ROLES } from "../lib/manpowerRoles.js";
+import { MANPOWER_LIMITS, MANPOWER_ROLE_KEYS, MANPOWER_ROLES, SINGLE_PERSON_ROLES, singleRoleProblem } from "../lib/manpowerRoles.js";
 import { isInvalidObjectId, param } from "../lib/projectAccess.js";
 import { Brand } from "../models/Brand.js";
 import { Leave } from "../models/Leave.js";
@@ -64,6 +64,7 @@ export async function listPlanMonths(req: Request, res: Response): Promise<void>
     canEdit: canEditManpower(req.user!),
     roles: MANPOWER_ROLES,
     limits: MANPOWER_LIMITS,
+    singlePersonRoles: SINGLE_PERSON_ROLES,
     months: rows.map((r) => ({
       month: r._id,
       latestVersion: r.latest ?? r.any,
@@ -602,10 +603,17 @@ export async function savePlan(req: Request, res: Response): Promise<void> {
     maxProjects = n;
   }
   const source = body.source === "copy" ? "copy" : "edit";
+  // Program / Creative / Production Lead: one person only on a line, for every cell this save changes.
+  const before = (olderBase ?? (fromPending ? pending!.rows : latest?.rows) ?? []) as IManpowerRow[];
+  const tooMany = source === "copy" ? null : singleRoleProblem(before, rows);
+  if (tooMany) {
+    res.status(400).json({ error: tooMany });
+    return;
+  }
   try {
     const saved = await writePlanVersion({
       month,
-      before: (olderBase ?? (fromPending ? pending!.rows : latest?.rows) ?? []) as IManpowerRow[],
+      before,
       latestVersion: latest?.version ?? null,
       baseVersion: base,
       rows,
