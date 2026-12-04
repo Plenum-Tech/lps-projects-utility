@@ -228,6 +228,10 @@ async function monthContext(month: string, user: IUser, onlyBrand?: mongoose.Typ
       monthlyRetainer: Boolean(b.monthlyRetainer),
       // Estimated hours per month (null = not entered) against the hours logged in this month.
       estimatedHours: b.estimatedHours ?? null,
+      // The price builder the hours were read from (file, when, agreed hours and average rate).
+      priceBuilder: b.priceBuilder
+        ? { fileName: b.priceBuilder.fileName, at: b.priceBuilder.at, totalHours: b.priceBuilder.totalHours, blendedRate: b.priceBuilder.blendedRate, roles: b.priceBuilder.roles }
+        : null,
       loggedHours: Math.round(((loggedMinutes.get(id) ?? 0) / 60) * 10) / 10,
       // The month the brand was created (brands carry over; no month tag of their own).
       createdAt: (b as { createdAt?: Date }).createdAt ?? null,

@@ -31,6 +31,7 @@ import { listUnbrandedProjects,
   listProjects,
   listProjectTasks,
   pinProject,
+  setProjectPlannedHours,
   removeMember,
   restoreProject,
   continueProject,
@@ -93,6 +94,7 @@ router.patch("/:id/members/:userId", updateMember);
 router.delete("/:id/members/:userId", removeMember);
 
 // Pin
+router.patch("/:id/planned-hours", setProjectPlannedHours);
 router.put("/:id/pin", pinProject);
 router.delete("/:id/pin", unpinProject);
 

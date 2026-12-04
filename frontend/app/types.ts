@@ -2012,6 +2012,8 @@ export interface Project {
 
 export interface ProjectPermissions {
   canEdit: boolean;
+  /** Nazeer, the traffic managers and leadership: set the project's planned hours. */
+  canSetPlannedHours?: boolean;
   canChangeStatus: boolean;
   canManageMembers: boolean;
   canManageMilestones: boolean;
@@ -3376,6 +3378,8 @@ export interface BrandSummary {
   monthlyRetainer?: boolean;
   /** Estimated hours per month (null = not entered) and the hours logged on the brand in the month shown. */
   estimatedHours?: number | null;
+  /** The price builder workbook the estimated hours were read from. */
+  priceBuilder?: { fileName: string; at: string; totalHours: number; blendedRate: number | null; roles: Array<{ role: string; rate: number; hours: number }> } | null;
   loggedHours?: number;
   /** Active brand (brands carry over month to month). */
   active: boolean;
@@ -4868,4 +4872,62 @@ export interface ProjectReadinessReport {
   totals: { projects: number; average: number | null; green: number; amber: number; red: number };
   managers: Array<{ name: string; projects: number; average: number; red: number }>;
   projects: Array<ProjectReadiness & { _id: string; name: string; code: string; type: string; brand: string; manager: { _id: string; name: string } | null }>;
+}
+
+/** Planned vs actual hours (leadership): projects and people between two dates. */
+export interface HoursUsageReport {
+  from: string;
+  to: string;
+  totals: {
+    projects: number;
+    plannedMinutes: number;
+    actualMinutes: number;
+    overMinutes: number;
+    projectsOver: number;
+    projectsNoPlan: number;
+    noPlanMinutes: number;
+    /** Hours over × the average rate of the time logged; null = no rates entered. */
+    excessCost: number | null;
+    people: number;
+    peopleWithRate: number;
+  };
+  projects: Array<{
+    id: string;
+    name: string;
+    brand: { id: string; name: string } | null;
+    month: string | null;
+    plannedMinutes: number | null;
+    /** The project's own figure, or its brand's hours per month. */
+    plannedSource: "project" | "brand" | null;
+    actualMinutes: number;
+    usedPct: number | null;
+    overMinutes: number;
+    taskEstimateMinutes: number;
+    cost: number | null;
+    excessCost: number | null;
+    scope: Array<{ label: string; tasks: number; estimateMinutes: number; minutes: number }>;
+    people: Array<{ id: string; name: string; minutes: number; cost: number | null }>;
+  }>;
+  people: Array<{
+    id: string;
+    name: string;
+    minutes: number;
+    brandMinutes: number;
+    overProjectMinutes: number;
+    cost: number | null;
+    projects: Array<{ id: string; name: string; minutes: number; projectOver: boolean }>;
+  }>;
+}
+
+/** What was read from a price builder workbook (lib/priceBuilder.ts on the server). */
+export interface PriceBuilderRead {
+  fileName: string;
+  sheets: string[];
+  totalHours: number;
+  value: number;
+  blendedRate: number | null;
+  roles: Array<{ role: string; rate: number; hours: number }>;
+  items: Array<{ sheet: string; item: string; details: string; hours: number }>;
+  applied: boolean;
+  estimatedHours?: number;
 }

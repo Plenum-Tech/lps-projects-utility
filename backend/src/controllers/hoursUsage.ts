@@ -1,0 +1,215 @@
+import type { Request, Response } from "express";
+import mongoose from "mongoose";
+import { addDays, appDayStart } from "../lib/appTime.js";
+import { monthsBetween } from "../lib/brandHours.js";
+import { costOf, projectBrandId, usageLogs, type UsageLog } from "../lib/hoursUsage.js";
+import { projectMonth } from "../lib/projectExpiry.js";
+import { scopeUnitOf } from "../lib/scopeUnits.js";
+import { Brand } from "../models/Brand.js";
+import { Project } from "../models/Project.js";
+import { Task } from "../models/Task.js";
+import { User } from "../models/User.js";
+import { parseRange } from "./timeReports.js";
+
+// ---------------------------------------------------------------------------
+// Planned vs actual hours report (leadership): per project, the planned hours against the
+// time logged in the period, by deliverable type and by person, and per person where their
+// time went. See lib/hoursUsage.ts for the planned figure and the cost.
+//
+// A project is listed when time was logged on it in the period, or when its month falls in
+// the period and it has planned hours. The planned figure is for the whole project; the
+// actual time is what was logged between the two dates.
+// ---------------------------------------------------------------------------
+
+type Id = mongoose.Types.ObjectId;
+const dateKey = (d: Date) => d.toISOString().slice(0, 10);
+
+interface ProjectDoc {
+  _id: Id;
+  name: string;
+  brand?: Id | null;
+  naming?: { brand?: Id | null; month?: string | null } | null;
+  deadline?: Date | null;
+  activeThrough?: string | null;
+  hoursAllocated?: number | null;
+}
+
+interface TaskDoc {
+  _id: Id;
+  project?: Id | null;
+  estimateMinutes?: number | null;
+  titleParts?: { unit?: string | null; items?: Array<{ unit: string }> | null } | null;
+}
+
+const NO_TYPE = "No deliverable type";
+const NO_TASK = "Not on a task";
+const OTHER_WORK = "Other work";
+
+/** "Static + Video": the deliverable types a task covers. */
+function scopeLabel(task: TaskDoc): string {
+  const units = task.titleParts?.items?.length ? task.titleParts.items.map((i) => i.unit) : task.titleParts?.unit ? [task.titleParts.unit] : [];
+  // Known deliverable types by their name; a free-text unit (older tasks) counts as "Other work".
+  const distinct = [...new Set(units.map((u) => u.trim()).filter(Boolean).map((u) => scopeUnitOf(u)?.name ?? OTHER_WORK))];
+  return distinct.length ? distinct.join(" + ") : NO_TYPE;
+}
+
+/** GET /api/reports/hours-usage?from&to — leadership only. */
+export async function hoursUsageReport(req: Request, res: Response): Promise<void> {
+  const range = parseRange(req);
+  if ("error" in range) {
+    res.status(range.status).json({ error: range.error });
+    return;
+  }
+  const from = range.from!;
+  const to = range.to!;
+  const months = new Set(monthsBetween(dateKey(from), dateKey(to)));
+
+  const [logs, allProjects, brands, users] = await Promise.all([
+    usageLogs(appDayStart(from), appDayStart(addDays(to, 1))),
+    Project.find({}).select("name brand naming deadline activeThrough hoursAllocated").lean<ProjectDoc[]>(),
+    Brand.find({})
+      .select("name organisation estimatedHours priceBuilder.blendedRate")
+      .lean<Array<{ _id: Id; name: string; organisation?: string; estimatedHours?: number | null; priceBuilder?: { blendedRate?: number | null } | null }>>(),
+    User.find({}).select("name hourlyRate").lean<Array<{ _id: Id; name: string; hourlyRate?: number }>>(),
+  ]);
+  const brandOf = new Map(brands.map((b) => [String(b._id), b]));
+  const brandName = (id: string | null) => {
+    const b = id ? brandOf.get(id) : null;
+    return b ? (b.organisation ? `${b.organisation} › ${b.name}` : b.name) : null;
+  };
+  const userName = new Map(users.map((u) => [String(u._id), u.name]));
+
+  const logsByProject = new Map<string, UsageLog[]>();
+  for (const l of logs) if (l.project) logsByProject.set(l.project, [...(logsByProject.get(l.project) ?? []), l]);
+
+  // Planned: the project's own hours, else its brand's hours per month.
+  const planned = (p: ProjectDoc): { minutes: number | null; source: "project" | "brand" | null } => {
+    if (p.hoursAllocated !== null && p.hoursAllocated !== undefined && p.hoursAllocated > 0) return { minutes: Math.round(p.hoursAllocated * 60), source: "project" };
+    const brandId = projectBrandId(p);
+    const hours = brandId ? brandOf.get(brandId)?.estimatedHours : null;
+    return hours !== null && hours !== undefined ? { minutes: Math.round(hours * 60), source: "brand" } : { minutes: null, source: null };
+  };
+
+  const listed = allProjects.filter((p) => {
+    if (logsByProject.has(String(p._id))) return true;
+    const month = projectMonth(p as never);
+    return Boolean(month && months.has(month) && planned(p).minutes !== null);
+  });
+  const tasks = listed.length
+    ? await Task.find({ project: { $in: listed.map((p) => p._id) } })
+        .select("project estimateMinutes titleParts.unit titleParts.items.unit")
+        .lean<TaskDoc[]>()
+    : [];
+  const taskOf = new Map(tasks.map((t) => [String(t._id), t]));
+  const tasksByProject = new Map<string, TaskDoc[]>();
+  for (const t of tasks) if (t.project) tasksByProject.set(String(t.project), [...(tasksByProject.get(String(t.project)) ?? []), t]);
+
+  const projects = listed
+    .map((p) => {
+      const id = String(p._id);
+      const mine = logsByProject.get(id) ?? [];
+      const actualMinutes = mine.reduce((n, l) => n + l.minutes, 0);
+      const plan = planned(p);
+      const overMinutes = plan.minutes === null ? 0 : Math.max(0, actualMinutes - plan.minutes);
+      const brandId = projectBrandId(p);
+      const { cost, excessCost } = costOf(mine, overMinutes, brandId ? brandOf.get(brandId)?.priceBuilder?.blendedRate : null);
+
+      // By deliverable type: the task estimates against the time logged.
+      const scope = new Map<string, { label: string; tasks: number; estimateMinutes: number; minutes: number }>();
+      const row = (label: string) => scope.get(label) ?? scope.set(label, { label, tasks: 0, estimateMinutes: 0, minutes: 0 }).get(label)!;
+      for (const t of tasksByProject.get(id) ?? []) {
+        const r = row(scopeLabel(t));
+        r.tasks += 1;
+        r.estimateMinutes += t.estimateMinutes ?? 0;
+      }
+      for (const l of mine) {
+        const t = l.task ? taskOf.get(l.task) : null;
+        row(t ? scopeLabel(t) : NO_TASK).minutes += l.minutes;
+      }
+
+      const people = new Map<string, { id: string; name: string; minutes: number; cost: number; rated: boolean }>();
+      for (const l of mine) {
+        const r = people.get(l.user) ?? people.set(l.user, { id: l.user, name: userName.get(l.user) ?? "Unknown", minutes: 0, cost: 0, rated: false }).get(l.user)!;
+        r.minutes += l.minutes;
+        r.cost += l.cost;
+        r.rated = r.rated || l.rated;
+      }
+
+      return {
+        id,
+        name: p.name,
+        brand: brandId ? { id: brandId, name: brandName(brandId) ?? "" } : null,
+        month: projectMonth(p as never),
+        plannedMinutes: plan.minutes,
+        plannedSource: plan.source,
+        actualMinutes,
+        usedPct: plan.minutes === null ? null : plan.minutes > 0 ? Math.round((actualMinutes / plan.minutes) * 100) : actualMinutes > 0 ? 999 : 0,
+        overMinutes,
+        taskEstimateMinutes: (tasksByProject.get(id) ?? []).reduce((n, t) => n + (t.estimateMinutes ?? 0), 0),
+        cost,
+        excessCost,
+        scope: [...scope.values()].filter((s) => s.minutes > 0 || s.estimateMinutes > 0).sort((a, b) => b.minutes - a.minutes || a.label.localeCompare(b.label)),
+        people: [...people.values()]
+          .sort((a, b) => b.minutes - a.minutes)
+          .map((r) => ({ id: r.id, name: r.name, minutes: r.minutes, cost: r.rated ? Math.round(r.cost * 100) / 100 : null })),
+      };
+    })
+    .sort((a, b) => b.overMinutes - a.overMinutes || (b.usedPct ?? -1) - (a.usedPct ?? -1) || b.actualMinutes - a.actualMinutes || a.name.localeCompare(b.name));
+  const projectRow = new Map(projects.map((p) => [p.id, p]));
+
+  // Per person: where their time went (projects, and time logged straight on a brand).
+  const peopleAcc = new Map<string, { minutes: number; cost: number; rated: boolean; brandMinutes: number; projects: Map<string, number> }>();
+  for (const l of logs) {
+    const r = peopleAcc.get(l.user) ?? peopleAcc.set(l.user, { minutes: 0, cost: 0, rated: false, brandMinutes: 0, projects: new Map() }).get(l.user)!;
+    r.minutes += l.minutes;
+    r.cost += l.cost;
+    r.rated = r.rated || l.rated;
+    if (l.project) r.projects.set(l.project, (r.projects.get(l.project) ?? 0) + l.minutes);
+    else r.brandMinutes += l.minutes;
+  }
+  const people = [...peopleAcc.entries()]
+    .map(([id, r]) => {
+      const rows = [...r.projects.entries()]
+        .map(([pid, minutes]) => {
+          const p = projectRow.get(pid);
+          return { id: pid, name: p?.name ?? "Project", minutes, projectOver: (p?.overMinutes ?? 0) > 0 };
+        })
+        .sort((a, b) => b.minutes - a.minutes);
+      return {
+        id,
+        name: userName.get(id) ?? "Unknown",
+        minutes: r.minutes,
+        brandMinutes: r.brandMinutes,
+        overProjectMinutes: rows.reduce((n, p) => n + (p.projectOver ? p.minutes : 0), 0),
+        cost: r.rated ? Math.round(r.cost * 100) / 100 : null,
+        projects: rows,
+      };
+    })
+    .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));
+
+  const withPlan = projects.filter((p) => p.plannedMinutes !== null);
+  const over = withPlan.filter((p) => p.overMinutes > 0);
+  const excess = over.map((p) => p.excessCost).filter((n): n is number => n !== null);
+  const loggedUsers = new Set(logs.map((l) => l.user));
+  const ratedUsers = new Set(logs.filter((l) => l.rated).map((l) => l.user));
+
+  res.json({
+    from: dateKey(from),
+    to: dateKey(to),
+    totals: {
+      projects: projects.length,
+      plannedMinutes: withPlan.reduce((n, p) => n + p.plannedMinutes!, 0),
+      actualMinutes: withPlan.reduce((n, p) => n + p.actualMinutes, 0),
+      overMinutes: over.reduce((n, p) => n + p.overMinutes, 0),
+      projectsOver: over.length,
+      projectsNoPlan: projects.length - withPlan.length,
+      noPlanMinutes: projects.filter((p) => p.plannedMinutes === null).reduce((n, p) => n + p.actualMinutes, 0),
+      excessCost: excess.length ? Math.round(excess.reduce((n, c) => n + c, 0) * 100) / 100 : null,
+      /** People who logged time in the period, and how many of them have a rate per hour. */
+      people: loggedUsers.size,
+      peopleWithRate: ratedUsers.size,
+    },
+    projects,
+    people,
+  });
+}

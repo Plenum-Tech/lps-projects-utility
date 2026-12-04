@@ -85,6 +85,21 @@ export interface IBrand extends mongoose.Document {
   estimatedHours?: number | null;
   estimatedHoursBy?: mongoose.Types.ObjectId | null;
   estimatedHoursAt?: Date | null;
+  /**
+   * The price builder workbook the estimated hours were read from (lib/priceBuilder.ts): the
+   * agreed hours per role and item, and the average agreed rate per hour (used for the cost of
+   * hours over plan while people have no rate of their own).
+   */
+  priceBuilder?: {
+    fileName: string;
+    at: Date;
+    by: mongoose.Types.ObjectId;
+    totalHours: number;
+    value: number;
+    blendedRate: number | null;
+    roles: Array<{ role: string; rate: number; hours: number }>;
+    items: Array<{ sheet: string; item: string; details: string; hours: number }>;
+  } | null;
   /** What the agreement says (rows read from it + its text): the base the scope is compared with. */
   scopeAgreement?: { rows: Array<Record<string, unknown>>; text: string; sources: string[]; at: Date } | null;
   /** How close the scope rows are to the agreement (lib/scopeMatch.ts) — advice only. */
@@ -161,6 +176,7 @@ const brandSchema = new Schema<IBrand>(
     estimatedHours: { type: Number, min: 0, max: 100000, default: null },
     estimatedHoursBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     estimatedHoursAt: { type: Date, default: null },
+    priceBuilder: { type: Schema.Types.Mixed, default: null },
     scopeAgreement: { type: Schema.Types.Mixed, default: null },
     scopeMatch: { type: Schema.Types.Mixed, default: null },
     pendingSetup: { type: Schema.Types.Mixed, default: null },

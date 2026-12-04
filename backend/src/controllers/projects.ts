@@ -62,6 +62,7 @@ import { appToday } from "../lib/taskJobs.js";
 import { nextTaskNumber } from "../lib/taskNumbers.js";
 import { stopTimersWhere } from "../lib/timeLogs.js";
 import { Brand } from "../models/Brand.js";
+import { canSetBrandHours } from "../lib/brandAccess.js";
 import { typeTag } from "../lib/tags.js";
 import { Department } from "../models/Department.js";
 import { Meeting } from "../models/Meeting.js";
@@ -457,7 +458,7 @@ export async function loadProjectDetail(projectId: mongoose.Types.ObjectId, user
     },
   };
 
-  return { project: project!, permissions: { ...permissions, canApprove }, stats };
+  return { project: project!, permissions: { ...permissions, canApprove, canSetPlannedHours: await canSetBrandHours(user) }, stats };
 }
 
 async function respondDetail(
@@ -1266,7 +1267,8 @@ export async function createProjectCore(
       deadline: deadline ?? null,
       progressMode,
       progress: progressMode === "manual" ? (progress ?? 0) : 0,
-      hoursAllocated: hoursAllocated ?? null,
+      // Planned hours: the figure given, else the brand's planned hours per month.
+      hoursAllocated: hoursAllocated ?? brandDoc?.estimatedHours ?? null,
       budget: budget ?? null,
       isPublic: isPublic ?? false,
       manualTimeLogs: manualTimeLogs ?? true,
@@ -2576,6 +2578,45 @@ export async function applyRemoveMember(project: IProject, uid: mongoose.Types.O
 // ---------------------------------------------------------------------------
 // Pin / activity / tasks
 // ---------------------------------------------------------------------------
+
+/**
+ * PATCH /api/projects/:id/planned-hours — `{ hours }` (a number, or null to clear): the hours
+ * planned for the project. Nazeer, the traffic managers and leadership; applied at once. Going
+ * over the figure never blocks anyone — it shows in the planned vs actual hours report.
+ */
+export async function setProjectPlannedHours(req: Request, res: Response): Promise<void> {
+  const project = await getViewableProjectOr404(req, res);
+  if (!project) return;
+  const user = req.user!;
+  if (!(await canSetBrandHours(user))) {
+    res.status(403).json({ error: "Only Nazeer, the traffic managers and leadership can set a project's planned hours" });
+    return;
+  }
+  const raw = ((req.body ?? {}) as { hours?: unknown }).hours;
+  let hours: number | null = null;
+  if (raw !== null && raw !== undefined && raw !== "") {
+    const n = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) {
+      res.status(400).json({ error: "Planned hours must be a number from 0 to 1,000,000", field: "hours" });
+      return;
+    }
+    hours = Math.round(n * 10) / 10;
+  }
+  const before = project.hoursAllocated ?? null;
+  if (before !== hours) {
+    await Project.updateOne({ _id: project._id }, { $set: { hoursAllocated: hours } });
+    logActivity({
+      action: "project_updated",
+      actor: user,
+      targetType: "project",
+      targetId: project._id as mongoose.Types.ObjectId,
+      targetName: project.name,
+      details: { changed: ["hoursAllocated"], from: before, to: hours },
+      ip: req.ip,
+    });
+  }
+  await respondDetail(res, project._id as mongoose.Types.ObjectId, user);
+}
 
 /** PUT /api/projects/:id/pin. */
 export async function pinProject(req: Request, res: Response): Promise<void> {

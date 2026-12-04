@@ -564,7 +564,10 @@ function TaskDetail({
                   {task.estimateMinutes ? (
                     <span className="text-xs font-normal text-muted-foreground">
                       {" "}
-                      of {formatEffort(task.estimateMinutes)}
+                      of {formatEffort(task.estimateMinutes)} planned ·{" "}
+                      {(task.loggedMinutes ?? 0) > task.estimateMinutes
+                        ? `${formatEffort((task.loggedMinutes ?? 0) - task.estimateMinutes)} over`
+                        : `${formatEffort(task.estimateMinutes - (task.loggedMinutes ?? 0))} left`}
                     </span>
                   ) : null}
                 </span>

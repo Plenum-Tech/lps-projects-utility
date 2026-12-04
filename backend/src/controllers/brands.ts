@@ -1,3 +1,5 @@
+import { loadWorkbook } from "../lib/manpower/sheet.js";
+import { readPriceBuilder } from "../lib/priceBuilder.js";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { logActivity } from "../lib/activityLog.js";
@@ -515,6 +517,80 @@ export async function setBrandEstimatedHours(req: Request, res: Response): Promi
     });
   }
   res.json({ estimatedHours: hours });
+}
+
+/**
+ * POST /api/brands/:id/price-builder — the brand's price builder workbook (.xlsx, `file`; kept in
+ * memory only). Without `apply` it answers what was read (nothing saved). With `apply=1` the
+ * agreed hours become the brand's estimated hours per month (`hours` overrides the total read)
+ * and the breakdown is kept on the brand. Nazeer, the traffic managers and leadership.
+ */
+export async function importPriceBuilder(req: Request, res: Response): Promise<void> {
+  const brand = await findBrandOr404(req, res);
+  if (!brand) return;
+  const user = req.user!;
+  if (!(await canSetBrandHours(user))) {
+    res.status(403).json({ error: "Only Nazeer, the traffic managers and leadership can import a brand's price builder" });
+    return;
+  }
+  const file = req.file;
+  if (!file?.buffer?.length) {
+    res.status(400).json({ error: "Choose the price builder workbook (.xlsx)" });
+    return;
+  }
+  if (file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b) {
+    res.status(415).json({ error: "This isn't an .xlsx workbook" });
+    return;
+  }
+  let read: ReturnType<typeof readPriceBuilder>;
+  try {
+    read = readPriceBuilder(await loadWorkbook(file.buffer));
+  } catch {
+    res.status(422).json({ error: "Couldn't read this workbook — save it again as .xlsx and retry" });
+    return;
+  }
+  if (!read || read.totalHours <= 0) {
+    res.status(422).json({ error: "No agreed hours found: the workbook needs a sheet that starts with \"Item\" and has \"Number of Hours\" with the roles under it" });
+    return;
+  }
+  const fileName = (file.originalname ?? "price-builder.xlsx").replace(/[\r\n]+/g, " ").slice(0, 120);
+  const body = (req.body ?? {}) as { apply?: unknown; hours?: unknown };
+  if (body.apply !== "1" && body.apply !== "true" && body.apply !== true) {
+    res.json({ fileName, ...read, applied: false });
+    return;
+  }
+  let hours = read.totalHours;
+  if (body.hours !== undefined && body.hours !== null && body.hours !== "") {
+    const n = Number(body.hours);
+    if (!Number.isFinite(n) || n < 0 || n > 100000) {
+      res.status(400).json({ error: "Estimated hours must be a number from 0 to 100,000", field: "hours" });
+      return;
+    }
+    hours = Math.round(n * 10) / 10;
+  }
+  const before = brand.estimatedHours ?? null;
+  const now = new Date();
+  await Brand.updateOne(
+    { _id: brand._id },
+    {
+      $set: {
+        estimatedHours: hours,
+        estimatedHoursBy: user._id,
+        estimatedHoursAt: now,
+        priceBuilder: { fileName, at: now, by: user._id, totalHours: read.totalHours, value: read.value, blendedRate: read.blendedRate, roles: read.roles, items: read.items },
+      },
+    }
+  );
+  logActivity({
+    action: "settings_updated",
+    actor: user,
+    targetType: "brand",
+    targetId: brand._id as mongoose.Types.ObjectId,
+    targetName: brand.name,
+    details: { brand: "updated", changed: ["estimatedHours", "priceBuilder"], from: before, to: hours, file: fileName },
+    ip: req.ip,
+  });
+  res.json({ fileName, ...read, applied: true, estimatedHours: hours });
 }
 
 export async function renameBrand(req: Request, res: Response): Promise<void> {

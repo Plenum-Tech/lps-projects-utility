@@ -1,3 +1,4 @@
+import type { PriceBuilderRead } from "@/types";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { brandKeys } from "@/hooks/use-brands";
@@ -215,6 +216,30 @@ export function useSetBrandHours() {
     onSuccess: (data) => {
       invalidate();
       toast.success(data.estimatedHours === null ? "Estimated hours cleared" : `Estimated hours set to ${data.estimatedHours} h per month`);
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+/**
+ * The brand's price builder workbook: without `apply` the server answers what it read (nothing
+ * saved); with `apply` the agreed hours (or `hours`) become the brand's estimated hours per month.
+ */
+export function usePriceBuilderImport() {
+  const invalidate = useInvalidateAll();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async ({ id, file, apply, hours }: { id: string; file: File; apply?: boolean; hours?: number }) => {
+      const form = new FormData();
+      form.append("file", file);
+      if (apply) form.append("apply", "1");
+      if (apply && hours !== undefined) form.append("hours", String(hours));
+      return (await api.post<PriceBuilderRead>(`/brands/${id}/price-builder`, form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 120_000 })).data;
+    },
+    onSuccess: (data) => {
+      if (!data.applied) return;
+      invalidate();
+      toast.success(`Estimated hours set to ${data.estimatedHours} h per month from the price builder`);
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

@@ -1,10 +1,11 @@
+import { manpowerImportUpload } from "../controllers/manpowerImport.js";
 import { Router } from "express";
 import { createBrandFlow, extractBrandScope, readPitchSheet } from "../controllers/brandFlow.js";
 import { previewPitchImport, runPitchImport } from "../controllers/pitchImport.js";
 import { exportPitches, listPitches, recordPitchOutcome, updatePitch } from "../controllers/pitches.js";
 import { brandReadiness } from "../controllers/brandReadiness.js";
 import { previewMonthMigration, runMigration } from "../controllers/monthMigration.js";
-import { createBrand, decideBrand, deleteBrand, listBrands, moveProjects, previewMoveProjects, renameBrand, setBrandEstimatedHours, updateBrand } from "../controllers/brands.js";
+import { createBrand, decideBrand, deleteBrand, listBrands, moveProjects, previewMoveProjects, renameBrand, setBrandEstimatedHours, importPriceBuilder, updateBrand } from "../controllers/brands.js";
 import { brandDetail, brandOverview, deleteBrandFile, downloadBrandFile, splitBrand, uploadBrandFiles } from "../controllers/brandDashboard.js";
 import { requireBrandCreator, requireBrandManager, requireBrandRenamer } from "../lib/brandAccess.js";
 import { uploadTaskFilesMiddleware } from "../controllers/taskFiles.js";
@@ -52,6 +53,8 @@ router.post("/:id/split", requireBrandCreator, splitBrand);
 router.post("/:id/rename", requireBrandRenamer, renameBrand);
 // Estimated hours per month: Nazeer, traffic managers and leadership (checked in the handler).
 router.patch("/:id/estimated-hours", setBrandEstimatedHours);
+// The price builder workbook → the brand's estimated hours (same people; checked in the handler).
+router.post("/:id/price-builder", manpowerImportUpload, importPriceBuilder);
 router.post("/:id/move-projects/preview", previewMoveProjects);
 router.post("/:id/move-projects", moveProjects);
 // The brand's scope documents: everyone downloads; creators and leadership add / remove.

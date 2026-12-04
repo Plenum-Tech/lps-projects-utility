@@ -1035,7 +1035,7 @@ export function BrandPage({ id, month, onMonth }: { id: string; month: string; o
             <span className="font-medium">Leads in {monthLabel(month)}&apos;s plan:</span>
             <PlanLeads roles={b.roles} />
           </p>
-          <BrandHours brandId={b._id} estimated={b.estimatedHours} logged={b.loggedHours ?? 0} monthName={monthLabel(month)} canSet={Boolean(data.canSetHours)} />
+          <BrandHours brandId={b._id} estimated={b.estimatedHours} priceBuilder={b.priceBuilder} logged={b.loggedHours ?? 0} monthName={monthLabel(month)} canSet={Boolean(data.canSetHours)} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker month={month} onChange={onMonth} />

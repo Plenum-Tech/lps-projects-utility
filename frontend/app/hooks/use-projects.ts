@@ -385,6 +385,24 @@ export function useChangeProjectStatus() {
   );
 }
 
+/** Set / clear a project's planned hours (Nazeer, the traffic managers and leadership). */
+export function useSetProjectPlannedHours(id: string) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async (hours: number | null) => {
+      const { data } = await api.patch<ProjectDetailResponse>(`/projects/${id}/planned-hours`, { hours });
+      return data;
+    },
+    onSuccess: (data) => {
+      applyDetail(queryClient, data);
+      void queryClient.invalidateQueries({ queryKey: ["work-reports", "hours-usage"] });
+      toast.success("Planned hours saved");
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error)),
+  });
+}
+
 export function useArchiveProject() {
   const queryClient = useQueryClient();
   const toast = useToast();

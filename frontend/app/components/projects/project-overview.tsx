@@ -11,6 +11,7 @@ import {
 } from "react-icons/lu";
 
 import { StatCard } from "@/components/globals/query-states";
+import { PlannedHoursEditor } from "@/components/projects/planned-hours-editor";
 import { ProgressBar } from "@/components/projects/project-badges";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -132,7 +133,7 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
       <div className="grid gap-5 lg:grid-cols-3">
         <Panel
           title="Hours"
-          description="Logged time (approved + pending) against the allocation."
+          description="Logged time (approved + pending) against the planned hours."
           className="lg:col-span-1"
         >
           <div className="space-y-3">
@@ -141,7 +142,7 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
                 {formatMinutes(stats.loggedMinutes)}
               </p>
               <p className="text-sm text-muted-foreground">
-                {allocated ? `of ${formatMinutes(allocated)}` : "No limit"}
+                {allocated ? `of ${formatMinutes(allocated)} planned` : "No planned hours"}
               </p>
             </div>
             {allocated ? (
@@ -154,18 +155,17 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
                   )}
                 >
                   {Math.round(hoursPercent)}% used
-                  {hoursTone === "destructive"
-                    ? " — the allocation is exhausted"
-                    : hoursTone === "warning"
-                      ? " — close to the limit"
-                      : ""}
+                  {stats.loggedMinutes > allocated
+                    ? ` — ${formatMinutes(stats.loggedMinutes - allocated)} over the planned hours`
+                    : ` — ${formatMinutes(allocated - stats.loggedMinutes)} left`}
                 </p>
               </>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Set allocated hours to track usage against a limit.
+                Planned hours are not set for this project.
               </p>
             )}
+            {permissions.canSetPlannedHours && <PlannedHoursEditor projectId={project._id} hours={project.hoursAllocated ?? null} />}
             {permissions.canViewRates && (
               <div className="flex items-center justify-between border-t pt-3 text-sm">
                 <span className="text-muted-foreground">Members</span>
@@ -299,10 +299,10 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
                 {PROGRESS_MODE_META[project.progressMode].description}
               </span>
             </Fact>
-            <Fact label="Hours allocated">
+            <Fact label="Planned hours">
               <span className="inline-flex items-center gap-1">
                 <LuHourglass aria-hidden className="size-3.5 text-muted-foreground" />
-                {project.hoursAllocated !== null ? `${project.hoursAllocated}h` : "No limit"}
+                {project.hoursAllocated !== null ? `${project.hoursAllocated}h` : "Not set"}
               </span>
             </Fact>
           </dl>

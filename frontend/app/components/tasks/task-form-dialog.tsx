@@ -52,6 +52,7 @@ import {
   SubtaskFormDialog,
   type SubtaskDraft,
 } from "@/components/tasks/subtask-form";
+import { EstimateField } from "@/components/tasks/estimate-field";
 import { UserAvatar } from "@/components/tasks/task-badges";
 import {
   RecurrenceField,
@@ -634,7 +635,7 @@ export function TaskFormDialog({
   // A project with a scope: the task names one of its scope items before anything else.
   const needScopeItemFirst = !isEdit && !reworkCreate && Boolean(projectId) && scopeUnits.length > 0 && !form.rows.some((row) => row.unit.trim());
   const estimate = parseEstimate(form.estimateHours, form.estimateMinutes);
-  // No estimate box any more (Nov 2026: hours are estimated per brand); an older task keeps the one it has.
+  // The estimate is optional (back on the form since Dec 2026: planned vs actual hours per task).
   const estimateMissing = false;
   const estimateInvalid =
     submitted && (estimate === "invalid" || estimateMissing);
@@ -1458,6 +1459,19 @@ export function TaskFormDialog({
                   </p>
                 )}
               </div>
+
+              <EstimateField
+                hours={form.estimateHours}
+                minutes={form.estimateMinutes}
+                onChange={(value) =>
+                  setForm((current) => ({
+                    ...current,
+                    estimateHours: value.hours,
+                    estimateMinutes: value.minutes,
+                  }))
+                }
+                invalid={submitted && estimate === "invalid"}
+              />
 
               {isEdit && permissions?.canEditActualDates !== false && (
                 <fieldset className="space-y-1.5">

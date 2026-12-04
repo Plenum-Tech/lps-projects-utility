@@ -4,6 +4,7 @@ import { useToast } from "@/hooks/use-toast";
 import { api, getErrorMessage } from "@/lib/api";
 import { downloadFromApi } from "@/lib/download";
 import type {
+  HoursUsageReport,
   TaskPriority,
   TaskReportSummary,
   TimeLogStatus,
@@ -226,6 +227,18 @@ export function useUpdatePerformanceSettings() {
       void queryClient.invalidateQueries({ queryKey: ["work-reports", "timesheet-performance"] });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+/** Planned vs actual hours per project and per person between two dates (leadership). */
+export function useHoursUsageReport(from: string, to: string) {
+  return useQuery({
+    queryKey: ["work-reports", "hours-usage", from, to] as const,
+    queryFn: async () => {
+      const { data } = await api.get<HoursUsageReport>("/reports/hours-usage", { params: { from, to } });
+      return data;
+    },
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -10,6 +10,7 @@ import {
   timeSummary,
 } from "../controllers/timeReports.js";
 import { pearityExport, pearityReport } from "../controllers/pearityReport.js";
+import { hoursUsageReport } from "../controllers/hoursUsage.js";
 import { requireLeadership } from "../controllers/insights.js";
 import { projectReadinessReport } from "../controllers/projectReadiness.js";
 import { scopeCreepReport } from "../controllers/scopeCreep.js";
@@ -40,6 +41,8 @@ router.patch("/timesheets/performance/settings", requireAuth, requireLeadership,
 router.get("/timesheets", ...guard, timesheetReport);
 router.get("/timesheets/export", ...guard, timesheetExport);
 router.get("/scope-creep", requireAuth, requireLeadership, scopeCreepReport);
+// Planned vs actual hours per project and per person: leadership.
+router.get("/hours-usage", requireAuth, requireLeadership, hoursUsageReport);
 // Project readiness score (planned at the start of the month / pitch): leadership.
 router.get("/project-readiness", requireAuth, requireLeadership, projectReadinessReport);
 

@@ -5,6 +5,7 @@ import { Brand } from "../models/Brand.js";
 import { Project } from "../models/Project.js";
 import { Task } from "../models/Task.js";
 import { User } from "../models/User.js";
+import { brandsOverHours } from "../lib/hoursUsage.js";
 import { currentAppMonth, projectMonth } from "../lib/projectExpiry.js";
 import { scopeTotals, scopeUnitOf, type ScopeItem } from "../lib/scopeUnits.js";
 
@@ -379,5 +380,7 @@ export async function scopeCreepReport(req: Request, res: Response): Promise<voi
     repeatOffenders,
     brands,
     trend,
+    // Brands that logged more than their planned hours this month (reported, never blocked).
+    hoursOver: await brandsOverHours(month),
   });
 }

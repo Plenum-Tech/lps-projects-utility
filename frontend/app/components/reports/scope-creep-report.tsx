@@ -88,7 +88,11 @@ interface ScopeCreepView {
   repeatOffenders: string[];
   brands: CreepBrand[];
   trend: Array<{ _id: string; name: string; organisation: string; heat: Array<number | null> }>;
+  /** Brands that logged more than their planned hours in the month. */
+  hoursOver?: Array<{ id: string; name: string; plannedMinutes: number; loggedMinutes: number; overMinutes: number; excessCost: number | null }>;
 }
+
+const hoursText = (minutes: number) => `${Math.round(minutes / 6) / 10} h`;
 
 function useScopeCreep(month: string) {
   return useQuery({
@@ -583,6 +587,49 @@ export function ScopeCreepReport() {
                   )}
                 </div>
               </div>
+            </section>
+
+            <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">Brands over their planned hours · {monthLabel(view.month)}</h2>
+                <Link to="/reports/hours" className="text-xs font-medium text-primary hover:underline">
+                  Planned vs actual hours report
+                </Link>
+              </div>
+              {(view.hoursOver ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No brand has logged more than its planned hours this month.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs text-muted-foreground">
+                        <th className="px-2 py-1.5 font-medium">Brand</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Planned</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Logged</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Over</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Cost of hours over</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(view.hoursOver ?? []).map((b) => (
+                        <tr key={b.id} className="border-b last:border-0">
+                          <td className="px-2 py-1.5 font-medium">{b.name}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{hoursText(b.plannedMinutes)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{hoursText(b.loggedMinutes)}</td>
+                          <td className="px-2 py-1.5 text-right font-medium text-destructive tabular-nums">
+                            +{hoursText(b.overMinutes)}
+                            {b.plannedMinutes > 0 ? ` (${Math.round((b.overMinutes / b.plannedMinutes) * 100)}%)` : ""}
+                          </td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">
+                            {b.excessCost === null ? <span className="text-muted-foreground">no rates</span> : `AED ${b.excessCost.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">Going over the planned hours does not block anyone; it is only reported here. Cost = hours over × the team&apos;s rate per hour.</p>
             </section>
 
             <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
