@@ -629,6 +629,13 @@ export function TaskWorkspace({ project }: { project?: WorkspaceProject } = {}) 
             searchable
             searchPlaceholder="Search people…"
           />
+          {/* Same filter as "Overdue only" in the Filters sheet. */}
+          <FilterSelect
+            label="Due"
+            value={filters.overdue === "on" ? "on" : ""}
+            onChange={(value) => table.setFilters({ overdue: value === "on" ? "on" : "" })}
+            options={[{ value: "on", label: "Overdue" }]}
+          />
         </FiltersBar>
 
         {tableView && (
