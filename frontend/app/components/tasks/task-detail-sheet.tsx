@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { CompletionSummary } from "@/components/tasks/completion-summary";
 import { RichText } from "@/components/globals/rich-text";
 import { useEffect, useState, type ReactNode } from "react";
@@ -280,6 +281,29 @@ function TaskDetail({
             {formatDistanceToNow(new Date(task.createdAt), { addSuffix: true })}
             {task.department && ` · ${task.department.name}`}
           </SheetDescription>
+          {task.estimateMinutes ? (
+            <p
+              className={cn(
+                "inline-flex w-fit flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-2.5 py-1 text-sm tabular-nums",
+                (task.loggedMinutes ?? 0) > task.estimateMinutes ? "border-destructive/40 bg-destructive/5" : "bg-muted/40"
+              )}
+              title="Hours planned for this task, hours logged on it, and what is left (a minus means it has gone over)"
+            >
+              <span>
+                <span className="text-muted-foreground">Planned</span> {formatEffort(task.estimateMinutes)}
+              </span>
+              <span aria-hidden className="text-muted-foreground">·</span>
+              <span>
+                <span className="text-muted-foreground">Spent</span> {formatEffort(task.loggedMinutes ?? 0)}
+              </span>
+              <span aria-hidden className="text-muted-foreground">·</span>
+              {(task.loggedMinutes ?? 0) > task.estimateMinutes ? (
+                <span className="font-semibold text-destructive">−{formatEffort((task.loggedMinutes ?? 0) - task.estimateMinutes)} over</span>
+              ) : (
+                <span className="font-semibold">{formatEffort(task.estimateMinutes - (task.loggedMinutes ?? 0))} left</span>
+              )}
+            </p>
+          ) : null}
           {task.reworkOf && (
             <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
               <LuRefreshCw aria-hidden className="size-3.5" />

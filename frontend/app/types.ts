@@ -1986,6 +1986,8 @@ export interface Project {
   progressMode: ProgressMode;
   progress: number;
   hoursAllocated: number | null;
+  /** The project's own price builder workbook the planned hours were read from. */
+  priceBuilder?: { fileName: string; at: string; totalHours: number } | null;
   /** Only when permissions.canViewRates. */
   budget?: number | null;
   isPublic: boolean;
@@ -2053,6 +2055,9 @@ export interface ProjectStats {
   approvedMinutes: number;
   pendingMinutes: number;
   allocatedMinutes: number | null;
+  /** Task estimates entered so far (they add up against the planned hours). */
+  taskEstimateMinutes?: number;
+  tasksWithEstimate?: number;
   earnings: number | null;
   memberCount: number;
   milestones: { total: number; completed: number; items: MilestoneSummary[] };
@@ -4906,7 +4911,7 @@ export interface HoursUsageReport {
     cost: number | null;
     excessCost: number | null;
     scope: Array<{ label: string; tasks: number; estimateMinutes: number; minutes: number }>;
-    people: Array<{ id: string; name: string; minutes: number; cost: number | null }>;
+    people: Array<{ id: string; name: string; minutes: number; cost: number | null; rate?: number | null; rateSource?: "own" | "agreed" | null }>;
   }>;
   people: Array<{
     id: string;
@@ -4915,6 +4920,8 @@ export interface HoursUsageReport {
     brandMinutes: number;
     overProjectMinutes: number;
     cost: number | null;
+    /** The part of the person's time the cost covers. */
+    costMinutes?: number;
     projects: Array<{ id: string; name: string; minutes: number; projectOver: boolean }>;
   }>;
 }
@@ -4930,4 +4937,6 @@ export interface PriceBuilderRead {
   items: Array<{ sheet: string; item: string; details: string; hours: number }>;
   applied: boolean;
   estimatedHours?: number;
+  /** Project import, once applied: the project's refreshed detail. */
+  detail?: ProjectDetailResponse | null;
 }

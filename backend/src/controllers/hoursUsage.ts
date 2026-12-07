@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { addDays, appDayStart } from "../lib/appTime.js";
 import { monthsBetween } from "../lib/brandHours.js";
-import { costOf, projectBrandId, usageLogs, type UsageLog } from "../lib/hoursUsage.js";
+import { agreedRates, costOf, projectBrandId, usageLogs, withAgreedRates, type UsageLog } from "../lib/hoursUsage.js";
 import { projectMonth } from "../lib/projectExpiry.js";
 import { scopeUnitOf } from "../lib/scopeUnits.js";
 import { Brand } from "../models/Brand.js";
@@ -32,6 +32,7 @@ interface ProjectDoc {
   deadline?: Date | null;
   activeThrough?: string | null;
   hoursAllocated?: number | null;
+  priceBuilder?: { blendedRate?: number | null } | null;
 }
 
 interface TaskDoc {
@@ -64,14 +65,16 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
   const to = range.to!;
   const months = new Set(monthsBetween(dateKey(from), dateKey(to)));
 
-  const [logs, allProjects, brands, users] = await Promise.all([
+  const [rawLogs, allProjects, brands, users] = await Promise.all([
     usageLogs(appDayStart(from), appDayStart(addDays(to, 1))),
-    Project.find({}).select("name brand naming deadline activeThrough hoursAllocated").lean<ProjectDoc[]>(),
+    Project.find({}).select("name brand naming deadline activeThrough hoursAllocated priceBuilder.blendedRate priceBuilder.fileName").lean<ProjectDoc[]>(),
     Brand.find({})
       .select("name organisation estimatedHours priceBuilder.blendedRate")
       .lean<Array<{ _id: Id; name: string; organisation?: string; estimatedHours?: number | null; priceBuilder?: { blendedRate?: number | null } | null }>>(),
     User.find({}).select("name hourlyRate").lean<Array<{ _id: Id; name: string; hourlyRate?: number }>>(),
   ]);
+  // A person's own rate per hour, else the average rate agreed in the brand's price builder.
+  const logs = withAgreedRates(rawLogs, agreedRates(brands), agreedRates(allProjects));
   const brandOf = new Map(brands.map((b) => [String(b._id), b]));
   const brandName = (id: string | null) => {
     const b = id ? brandOf.get(id) : null;
@@ -112,7 +115,7 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
       const plan = planned(p);
       const overMinutes = plan.minutes === null ? 0 : Math.max(0, actualMinutes - plan.minutes);
       const brandId = projectBrandId(p);
-      const { cost, excessCost } = costOf(mine, overMinutes, brandId ? brandOf.get(brandId)?.priceBuilder?.blendedRate : null);
+      const { cost, excessCost } = costOf(mine, overMinutes, p.priceBuilder?.blendedRate ?? (brandId ? brandOf.get(brandId)?.priceBuilder?.blendedRate : null));
 
       // By deliverable type: the task estimates against the time logged.
       const scope = new Map<string, { label: string; tasks: number; estimateMinutes: number; minutes: number }>();
@@ -127,12 +130,14 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         row(t ? scopeLabel(t) : NO_TASK).minutes += l.minutes;
       }
 
-      const people = new Map<string, { id: string; name: string; minutes: number; cost: number; rated: boolean }>();
+      const people = new Map<string, { id: string; name: string; minutes: number; cost: number; rated: boolean; agreed: boolean }>();
       for (const l of mine) {
-        const r = people.get(l.user) ?? people.set(l.user, { id: l.user, name: userName.get(l.user) ?? "Unknown", minutes: 0, cost: 0, rated: false }).get(l.user)!;
+        const r =
+          people.get(l.user) ?? people.set(l.user, { id: l.user, name: userName.get(l.user) ?? "Unknown", minutes: 0, cost: 0, rated: false, agreed: false }).get(l.user)!;
         r.minutes += l.minutes;
         r.cost += l.cost;
         r.rated = r.rated || l.rated;
+        r.agreed = r.agreed || Boolean(l.agreed);
       }
 
       return {
@@ -142,6 +147,8 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         month: projectMonth(p as never),
         plannedMinutes: plan.minutes,
         plannedSource: plan.source,
+        /** The project has its own price builder workbook. */
+        ownPriceBuilder: Boolean(p.priceBuilder),
         actualMinutes,
         usedPct: plan.minutes === null ? null : plan.minutes > 0 ? Math.round((actualMinutes / plan.minutes) * 100) : actualMinutes > 0 ? 999 : 0,
         overMinutes,
@@ -151,17 +158,26 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         scope: [...scope.values()].filter((s) => s.minutes > 0 || s.estimateMinutes > 0).sort((a, b) => b.minutes - a.minutes || a.label.localeCompare(b.label)),
         people: [...people.values()]
           .sort((a, b) => b.minutes - a.minutes)
-          .map((r) => ({ id: r.id, name: r.name, minutes: r.minutes, cost: r.rated ? Math.round(r.cost * 100) / 100 : null })),
+          .map((r) => ({
+            id: r.id,
+            name: r.name,
+            minutes: r.minutes,
+            cost: r.rated ? Math.round(r.cost * 100) / 100 : null,
+            /** AED per hour used for this person here; "agreed" = the brand's price builder average. */
+            rate: r.rated && r.minutes > 0 ? Math.round((r.cost / r.minutes) * 60) : null,
+            rateSource: !r.rated ? null : r.agreed ? ("agreed" as const) : ("own" as const),
+          })),
       };
     })
     .sort((a, b) => b.overMinutes - a.overMinutes || (b.usedPct ?? -1) - (a.usedPct ?? -1) || b.actualMinutes - a.actualMinutes || a.name.localeCompare(b.name));
   const projectRow = new Map(projects.map((p) => [p.id, p]));
 
   // Per person: where their time went (projects, and time logged straight on a brand).
-  const peopleAcc = new Map<string, { minutes: number; cost: number; rated: boolean; brandMinutes: number; projects: Map<string, number> }>();
+  const peopleAcc = new Map<string, { minutes: number; cost: number; rated: boolean; ratedMinutes: number; brandMinutes: number; projects: Map<string, number> }>();
   for (const l of logs) {
-    const r = peopleAcc.get(l.user) ?? peopleAcc.set(l.user, { minutes: 0, cost: 0, rated: false, brandMinutes: 0, projects: new Map() }).get(l.user)!;
+    const r = peopleAcc.get(l.user) ?? peopleAcc.set(l.user, { minutes: 0, cost: 0, rated: false, ratedMinutes: 0, brandMinutes: 0, projects: new Map() }).get(l.user)!;
     r.minutes += l.minutes;
+    if (l.rated) r.ratedMinutes += l.minutes;
     r.cost += l.cost;
     r.rated = r.rated || l.rated;
     if (l.project) r.projects.set(l.project, (r.projects.get(l.project) ?? 0) + l.minutes);
@@ -182,6 +198,8 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         brandMinutes: r.brandMinutes,
         overProjectMinutes: rows.reduce((n, p) => n + (p.projectOver ? p.minutes : 0), 0),
         cost: r.rated ? Math.round(r.cost * 100) / 100 : null,
+        /** The part of their time the cost covers (time with a rate: their own, or the brand's agreed rate). */
+        costMinutes: r.ratedMinutes,
         projects: rows,
       };
     })

@@ -32,6 +32,7 @@ import { listUnbrandedProjects,
   listProjectTasks,
   pinProject,
   setProjectPlannedHours,
+  importProjectPriceBuilder,
   removeMember,
   restoreProject,
   continueProject,
@@ -46,6 +47,7 @@ import { listUnbrandedProjects,
 } from "../controllers/projects.js";
 import { uploadTaskFilesMiddleware } from "../controllers/taskFiles.js";
 import { summaryCheckRateLimit } from "../middlewares/rateLimit.js";
+import { manpowerImportUpload } from "../controllers/manpowerImport.js";
 import { requireAuth } from "../middlewares/requireAuth.js";
 import { requireRole } from "../middlewares/requireRole.js";
 
@@ -95,6 +97,7 @@ router.delete("/:id/members/:userId", removeMember);
 
 // Pin
 router.patch("/:id/planned-hours", setProjectPlannedHours);
+router.post("/:id/price-builder", manpowerImportUpload, importProjectPriceBuilder);
 router.put("/:id/pin", pinProject);
 router.delete("/:id/pin", unpinProject);
 

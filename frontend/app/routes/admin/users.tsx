@@ -81,6 +81,7 @@ import {
   type EmploymentForm,
 } from "@/components/users/employment-fields";
 import { InviteDialog } from "@/components/users/invite-dialog";
+import { RatesImportButton } from "@/components/users/rates-import";
 import {
   BulkPasswordLinksButton,
   DefaultPasswordButton,
@@ -182,6 +183,7 @@ export default function AdminUsers() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <RatesImportButton />
           <Button variant="outline" onClick={() => setFormUser("new")}>
             <Plus />
             New user

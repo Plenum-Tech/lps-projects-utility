@@ -13,6 +13,8 @@ import { PasswordSetupToken } from "../models/PasswordSetupToken.js";
 import { Task } from "../models/Task.js";
 import { isGuestUser } from "../lib/guests.js";
 import { stopTimersWhere } from "../lib/timeLogs.js";
+import { loadWorkbook } from "../lib/manpower/sheet.js";
+import { readRateSheet } from "../lib/rateSheet.js";
 
 interface CreateUserBody {
   name?: string;
@@ -544,4 +546,88 @@ export async function updateEmailPreferences(req: Request, res: Response): Promi
   });
 
   res.json({ emailPreferences: next });
+}
+
+/**
+ * POST /api/users/rates-import — a workbook of rates per hour (.xlsx, `file`; kept in memory
+ * only): a sheet with a "Rate" column and an "Email" and / or "Name" column, one line per
+ * person. Without `apply` it answers who was matched (nothing saved); with `apply=1` the rates
+ * are saved on the people matched. Admin.
+ */
+export async function importUserRates(req: Request, res: Response): Promise<void> {
+  const file = req.file;
+  if (!file?.buffer?.length) {
+    res.status(400).json({ error: "Choose the rates workbook (.xlsx)" });
+    return;
+  }
+  if (file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b) {
+    res.status(415).json({ error: "This isn't an .xlsx workbook" });
+    return;
+  }
+  let rows: ReturnType<typeof readRateSheet>;
+  try {
+    rows = readRateSheet(await loadWorkbook(file.buffer));
+  } catch {
+    res.status(422).json({ error: "Couldn't read this workbook — save it again as .xlsx and retry" });
+    return;
+  }
+  if (!rows || !rows.length) {
+    res.status(422).json({ error: "No rates found: the sheet needs a \"Rate\" column and an \"Email\" or \"Name\" column, with one line per person" });
+    return;
+  }
+
+  const people = await User.find({ ...STAFF_FILTER })
+    .select("name email hourlyRate")
+    .lean<Array<{ _id: mongoose.Types.ObjectId; name: string; email: string; hourlyRate?: number }>>();
+  const key = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  const byEmail = new Map(people.map((p) => [key(p.email), p]));
+  const byName = new Map<string, typeof people>();
+  for (const p of people) byName.set(key(p.name), [...(byName.get(key(p.name)) ?? []), p]);
+
+  const matched = new Map<string, { id: string; name: string; email: string; current: number; rate: number; row: number }>();
+  const skipped: Array<{ row: number; label: string; reason: string }> = [];
+  for (const r of rows) {
+    const label = r.name || r.email;
+    if (r.rate === null) {
+      skipped.push({ row: r.row, label, reason: "The rate is not a number from 0 to 100,000" });
+      continue;
+    }
+    let person = r.email ? byEmail.get(key(r.email)) : undefined;
+    if (!person && r.name) {
+      const same = byName.get(key(r.name)) ?? [];
+      if (same.length > 1) {
+        skipped.push({ row: r.row, label, reason: "Several people have this name — add their email" });
+        continue;
+      }
+      person = same[0];
+    }
+    if (!person) {
+      skipped.push({ row: r.row, label, reason: "No one in the app with this email or name" });
+      continue;
+    }
+    const id = String(person._id);
+    if (matched.has(id) && matched.get(id)!.rate !== r.rate) {
+      skipped.push({ row: r.row, label, reason: `Listed twice with different rates (line ${matched.get(id)!.row} is used)` });
+      continue;
+    }
+    matched.set(id, { id, name: person.name, email: person.email, current: person.hourlyRate ?? 0, rate: r.rate, row: r.row });
+  }
+
+  const list = [...matched.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const changes = list.filter((m) => m.current !== m.rate);
+  const fileName = (file.originalname ?? "rates.xlsx").replace(/[\r\n]+/g, " ").slice(0, 120);
+  const body = (req.body ?? {}) as { apply?: unknown };
+  const apply = body.apply === "1" || body.apply === "true" || body.apply === true;
+  if (apply && changes.length) {
+    await User.bulkWrite(changes.map((m) => ({ updateOne: { filter: { _id: new mongoose.Types.ObjectId(m.id) }, update: { $set: { hourlyRate: m.rate } } } })));
+    logActivity({
+      action: "user_updated",
+      actor: req.user,
+      targetType: "user",
+      targetName: `${changes.length} ${changes.length === 1 ? "person" : "people"}`,
+      details: { changed: ["hourlyRate"], import: fileName, people: changes.length },
+      ip: req.ip,
+    });
+  }
+  res.json({ fileName, applied: apply, matched: list, changed: changes.length, skipped: skipped.slice(0, 300) });
 }

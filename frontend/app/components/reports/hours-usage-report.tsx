@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { LuChevronDown, LuChevronRight, LuHourglass } from "react-icons/lu";
 import { Link } from "react-router";
 
@@ -105,6 +105,7 @@ function ProjectDetail({ project }: { project: ProjectRow }) {
                 <th className="py-1 text-left text-xs font-medium text-muted-foreground">Person</th>
                 <th className="py-1 text-right text-xs font-medium text-muted-foreground">Spent</th>
                 <th className="py-1 text-right text-xs font-medium text-muted-foreground">Share</th>
+                <th className="py-1 text-right text-xs font-medium text-muted-foreground">Rate / hour</th>
                 <th className="py-1 text-right text-xs font-medium text-muted-foreground">Cost</th>
               </tr>
             </thead>
@@ -114,11 +115,32 @@ function ProjectDetail({ project }: { project: ProjectRow }) {
                   <td className="py-1">{p.name}</td>
                   <td className="py-1 text-right tabular-nums">{formatMinutes(p.minutes)}</td>
                   <td className="py-1 text-right tabular-nums">{project.actualMinutes > 0 ? `${Math.round((p.minutes / project.actualMinutes) * 100)}%` : "—"}</td>
+                  <td className="py-1 text-right tabular-nums">
+                    {p.rate ? (
+                      <>
+                        {p.rate}
+                        {p.rateSource === "agreed" && <span className="text-muted-foreground" title="The average rate agreed in the brand's price builder (this person has no rate of their own)"> *</span>}
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td className="py-1 text-right tabular-nums">{p.cost === null ? <span className="text-muted-foreground">no rate</span> : money(p.cost)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+        )}
+        {project.people.some((p) => p.rateSource === "agreed") && (
+          <p className="mt-1.5 text-[11px] text-muted-foreground">* The average rate agreed in the brand&apos;s price builder; the person has no rate per hour of their own yet.</p>
+        )}
+        {project.overMinutes > 0 && project.excessCost !== null && (
+          <p className="mt-1.5 text-xs">
+            <span className="font-medium text-destructive">
+              {formatMinutes(project.overMinutes)} over plan = {money(project.excessCost)}
+            </span>{" "}
+            <span className="text-muted-foreground">(hours over × the rate per hour of the people who logged the time)</span>
+          </p>
         )}
       </div>
     </div>
@@ -126,7 +148,7 @@ function ProjectDetail({ project }: { project: ProjectRow }) {
 }
 
 /** Planned vs actual hours (leadership): projects and people between two dates. */
-export function HoursUsageReport() {
+export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
   const [tab, setTab] = useState<"projects" | "people">("projects");
@@ -165,6 +187,11 @@ export function HoursUsageReport() {
           </div>
         }
       />
+      {nav}
+      <p className="rounded-lg border bg-card px-3 py-2 text-sm">
+        <span className="font-medium">Planned hours come from the price builder</span> — the hours agreed with the client. They are entered on the brand (by hand or with
+        &quot;Import price builder&quot;), every new project of the brand starts with that number, and the time logged is compared with it project by project.
+      </p>
       {report.isError && !data ? (
         <QueryError title="Couldn't load the hours report" error={report.error} onRetry={() => void report.refetch()} />
       ) : !data ? (
@@ -186,7 +213,7 @@ export function HoursUsageReport() {
             <Tile
               label="Cost of the hours over"
               value={data.totals.excessCost === null ? "—" : money(data.totals.excessCost)}
-              note={data.totals.excessCost === null ? "per hour rates are not entered yet" : "hours over × the team's rate per hour"}
+              note={data.totals.excessCost === null ? "no rates yet: import the brand's price builder" : "hours over × each person's rate per hour"}
               tone={data.totals.excessCost ? "bad" : undefined}
             />
             <Tile label="No planned hours" value={String(data.totals.projectsNoPlan)} note={`${formatMinutes(data.totals.noPlanMinutes)} logged on them`} />
@@ -246,6 +273,9 @@ export function HoursUsageReport() {
                     <tr className="border-b bg-muted/40">
                       <th className={th}>Project</th>
                       <th className={cn(th, "text-right")}>Planned</th>
+                      <th className={cn(th, "text-right")} title="The estimates on the project's tasks, added up">
+                        Task estimates
+                      </th>
                       <th className={cn(th, "text-right")}>Actual</th>
                       <th className={th}>Used</th>
                       <th className={cn(th, "text-right")}>Cost of hours over</th>
@@ -270,6 +300,16 @@ export function HoursUsageReport() {
                               {p.plannedMinutes === null ? "—" : formatMinutes(p.plannedMinutes)}
                               {p.plannedSource === "brand" && <span className="block text-[11px] text-muted-foreground">brand&apos;s figure</span>}
                             </td>
+                            <td className={cn(num, p.plannedMinutes !== null && p.taskEstimateMinutes > p.plannedMinutes && "text-destructive")}>
+                              {p.taskEstimateMinutes ? formatMinutes(p.taskEstimateMinutes) : "—"}
+                              {p.plannedMinutes !== null && p.taskEstimateMinutes > 0 && (
+                                <span className="block text-[11px] text-muted-foreground">
+                                  {p.taskEstimateMinutes > p.plannedMinutes
+                                    ? `${formatMinutes(p.taskEstimateMinutes - p.plannedMinutes)} above plan`
+                                    : `${formatMinutes(p.plannedMinutes - p.taskEstimateMinutes)} not on tasks yet`}
+                                </span>
+                              )}
+                            </td>
                             <td className={cn(num, p.overMinutes > 0 && "font-medium text-destructive")}>{formatMinutes(p.actualMinutes)}</td>
                             <td className={td}>
                               <UsageBar planned={p.plannedMinutes} actual={p.actualMinutes} />
@@ -280,7 +320,7 @@ export function HoursUsageReport() {
                           </tr>
                           {isOpen && (
                             <tr className="border-b last:border-0">
-                              <td colSpan={5} className="p-0">
+                              <td colSpan={6} className="p-0">
                                 <ProjectDetail project={p} />
                                 <p className="bg-muted/30 px-4 pb-3 text-xs">
                                   <Link to={`/projects/${p.id}`} className="font-medium text-primary hover:underline">
@@ -322,7 +362,12 @@ export function HoursUsageReport() {
                         <td className={num}>{formatMinutes(person.minutes)}</td>
                         <td className={cn(num, person.overProjectMinutes > 0 && "text-destructive")}>{person.overProjectMinutes ? formatMinutes(person.overProjectMinutes) : "—"}</td>
                         <td className={num}>{person.brandMinutes ? formatMinutes(person.brandMinutes) : "—"}</td>
-                        <td className={num}>{person.cost === null ? <span className="text-muted-foreground">no rate</span> : money(person.cost)}</td>
+                        <td className={num}>
+                          {person.cost === null ? <span className="text-muted-foreground">no rate</span> : money(person.cost)}
+                          {person.cost !== null && (person.costMinutes ?? person.minutes) < person.minutes && (
+                            <span className="block text-[11px] text-muted-foreground">for {formatMinutes(person.costMinutes)} of their time</span>
+                          )}
+                        </td>
                         <td className={td}>
                           {person.projects.length === 0 ? (
                             <span className="text-xs text-muted-foreground">Brand time only</span>

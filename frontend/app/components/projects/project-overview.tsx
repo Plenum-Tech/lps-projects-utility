@@ -11,6 +11,7 @@ import {
 } from "react-icons/lu";
 
 import { StatCard } from "@/components/globals/query-states";
+import { ProjectPriceBuilder } from "@/components/projects/project-price-builder";
 import { PlannedHoursEditor } from "@/components/projects/planned-hours-editor";
 import { ProgressBar } from "@/components/projects/project-badges";
 import { Badge } from "@/components/ui/badge";
@@ -165,7 +166,27 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
                 Planned hours are not set for this project.
               </p>
             )}
-            {permissions.canSetPlannedHours && <PlannedHoursEditor projectId={project._id} hours={project.hoursAllocated ?? null} />}
+            {(stats.taskEstimateMinutes ?? 0) > 0 && (
+              <p className={cn("text-xs", allocated && (stats.taskEstimateMinutes ?? 0) > allocated ? "text-destructive" : "text-muted-foreground")}>
+                Task estimates so far: {formatMinutes(stats.taskEstimateMinutes)} on {stats.tasksWithEstimate} {stats.tasksWithEstimate === 1 ? "task" : "tasks"}
+                {allocated
+                  ? (stats.taskEstimateMinutes ?? 0) > allocated
+                    ? ` — ${formatMinutes((stats.taskEstimateMinutes ?? 0) - allocated)} above the planned hours`
+                    : ` — ${formatMinutes(allocated - (stats.taskEstimateMinutes ?? 0))} of the planned hours not on tasks yet`
+                  : ""}
+              </p>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              {project.priceBuilder
+                ? `Planned hours come from this project's price builder: "${project.priceBuilder.fileName}" (${project.priceBuilder.totalHours} h agreed), read on ${new Date(project.priceBuilder.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`
+                : "Planned hours come from the price builder (the brand's hours per month when the project was created, or this project's own workbook)."}
+            </p>
+            {permissions.canSetPlannedHours && (
+              <div className="flex flex-wrap items-start gap-1">
+                <PlannedHoursEditor projectId={project._id} hours={project.hoursAllocated ?? null} />
+                <ProjectPriceBuilder projectId={project._id} />
+              </div>
+            )}
             {permissions.canViewRates && (
               <div className="flex items-center justify-between border-t pt-3 text-sm">
                 <span className="text-muted-foreground">Members</span>

@@ -28,6 +28,28 @@ export interface UsageLog {
   /** 0 when the person has no rate. */
   cost: number;
   rated: boolean;
+  /** Priced with the brand's agreed average rate (the person has no rate of their own). */
+  agreed?: boolean;
+}
+
+/**
+ * Prices the time of people without a rate of their own with the average rate agreed in the
+ * brand's price builder, so every person's time has a cost wherever a rate is known.
+ */
+export function withAgreedRates(logs: UsageLog[], rateOfBrand: Map<string, number>, rateOfProject: Map<string, number> = new Map()): UsageLog[] {
+  return logs.map((l) => {
+    if (l.rated) return l;
+    // The project's own price builder first, else its brand's.
+    const rate = (l.project ? rateOfProject.get(l.project) : undefined) ?? (l.brand ? rateOfBrand.get(l.brand) : undefined) ?? 0;
+    return rate > 0 ? { ...l, cost: (rate * l.minutes) / 60, rated: true, agreed: true } : l;
+  });
+}
+
+/** Brand (or project) id → the average agreed rate per hour of its price builder (those that have one). */
+export function agreedRates(brands: Array<{ _id: unknown; priceBuilder?: { blendedRate?: number | null } | null }>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const b of brands) if ((b.priceBuilder?.blendedRate ?? 0) > 0) out.set(String(b._id), b.priceBuilder!.blendedRate!);
+  return out;
 }
 
 /** A project's brand: its own, else the one in its structured name. */
@@ -90,12 +112,19 @@ export interface BrandOverHours {
 
 /** Brands that logged more than their planned hours in a month ("YYYY-MM"), most over first. */
 export async function brandsOverHours(month: string): Promise<BrandOverHours[]> {
-  const [logs, brands] = await Promise.all([
+  const [rawLogs, brands] = await Promise.all([
     usageLogs(monthStartOf(month), nextMonthStartOf(month)),
     Brand.find({ estimatedHours: { $ne: null } })
       .select("name organisation estimatedHours priceBuilder.blendedRate")
       .lean<Array<{ _id: Id; name: string; organisation?: string; estimatedHours?: number | null; priceBuilder?: { blendedRate?: number | null } | null }>>(),
   ]);
+  const allBrands = await Brand.find({ "priceBuilder.blendedRate": { $gt: 0 } })
+    .select("priceBuilder.blendedRate")
+    .lean<Array<{ _id: Id; priceBuilder?: { blendedRate?: number | null } | null }>>();
+  const ratedProjects = await Project.find({ "priceBuilder.blendedRate": { $gt: 0 } })
+    .select("priceBuilder.blendedRate")
+    .lean<Array<{ _id: Id; priceBuilder?: { blendedRate?: number | null } | null }>>();
+  const logs = withAgreedRates(rawLogs, agreedRates(allBrands), agreedRates(ratedProjects));
   const byBrand = new Map<string, UsageLog[]>();
   for (const l of logs) if (l.brand) byBrand.set(l.brand, [...(byBrand.get(l.brand) ?? []), l]);
   return brands

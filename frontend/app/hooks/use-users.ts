@@ -186,3 +186,35 @@ export function useUpdateProfile() {
     },
   });
 }
+
+export interface RatesImportRead {
+  fileName: string;
+  applied: boolean;
+  matched: Array<{ id: string; name: string; email: string; current: number; rate: number; row: number }>;
+  /** People whose rate differs from the one they have now. */
+  changed: number;
+  skipped: Array<{ row: number; label: string; reason: string }>;
+}
+
+/**
+ * Admin: rates per hour from a workbook. Without `apply` the server answers who it matched
+ * (nothing saved); with `apply` the rates are saved on those people.
+ */
+export function useRatesImport() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async ({ file, apply }: { file: File; apply?: boolean }) => {
+      const form = new FormData();
+      form.append("file", file);
+      if (apply) form.append("apply", "1");
+      return (await api.post<RatesImportRead>("/users/rates-import", form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 120_000 })).data;
+    },
+    onSuccess: (data) => {
+      if (!data.applied) return;
+      queryClient.invalidateQueries();
+      toast.success(`Rate per hour saved for ${data.changed} ${data.changed === 1 ? "person" : "people"}`);
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error)),
+  });
+}

@@ -106,6 +106,19 @@ export interface IProject extends mongoose.Document {
   progressMode: ProgressMode;
   progress: number;
   hoursAllocated?: number | null;
+  /**
+   * The project's own price builder workbook the planned hours were read from
+   * (lib/priceBuilder.ts): the agreed hours by role and the average agreed rate per hour.
+   */
+  priceBuilder?: {
+    fileName: string;
+    at: Date;
+    by?: mongoose.Types.ObjectId | null;
+    totalHours: number;
+    value: number;
+    blendedRate: number | null;
+    roles: Array<{ role: string; rate: number; hours: number }>;
+  } | null;
   budget?: number | null;
   isPublic: boolean;
   manualTimeLogs: boolean;
@@ -185,6 +198,7 @@ const projectSchema = new Schema<IProject>(
     progressMode: { type: String, enum: PROGRESS_MODES, default: "task_completion" },
     progress: { type: Number, default: 0, min: 0, max: 100 },
     hoursAllocated: { type: Number, default: null, min: 0 },
+    priceBuilder: { type: Schema.Types.Mixed, default: null },
     budget: { type: Number, default: null, min: 0 },
     pitch: {
       type: new Schema(
@@ -283,6 +297,9 @@ projectSchema.set("toJSON", {
     // Approval link tokens never leave the server.
     const approval = json.approval as Record<string, unknown> | undefined;
     if (approval) delete approval.tokens;
+    // The agreed rates stay on the server: only where the planned hours were read from.
+    const pb = json.priceBuilder as { fileName?: string; at?: Date; totalHours?: number } | null | undefined;
+    json.priceBuilder = pb ? { fileName: pb.fileName, at: pb.at, totalHours: pb.totalHours } : null;
     return json;
   },
 });

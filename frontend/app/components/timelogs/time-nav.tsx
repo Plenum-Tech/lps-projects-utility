@@ -1,4 +1,4 @@
-import { LuCalendarDays, LuGauge, LuListChecks } from "react-icons/lu";
+import { LuCalendarDays, LuGauge, LuHourglass, LuListChecks } from "react-icons/lu";
 import { Link } from "react-router";
 
 import { tabsListVariants } from "@/components/ui/tabs";
@@ -10,10 +10,12 @@ const LINKS = [
   { to: "/timelogs", label: "Time logs", icon: LuListChecks },
   // Leadership: estimate vs actual, rework time.
   { to: "/timesheet/performance", label: "Performance", icon: LuGauge, leadership: true },
+  // Leadership: planned vs actual hours per project and person (also under Reports).
+  { to: "/timesheet/hours", label: "Planned vs actual", icon: LuHourglass, leadership: true },
 ] as const;
 
 /** Tab-styled switch between the weekly timesheet and the time-log list. */
-export function TimeNav({ current }: { current: "/timesheet" | "/timelogs" | "/timesheet/performance" }) {
+export function TimeNav({ current }: { current: "/timesheet" | "/timelogs" | "/timesheet/performance" | "/timesheet/hours" }) {
   const { data: user } = useCurrentUser();
   return (
     <nav aria-label="Time tracking views" className={cn(tabsListVariants(), "h-8")}>

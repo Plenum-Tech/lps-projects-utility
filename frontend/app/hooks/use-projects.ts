@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { api, getErrorMessage } from "@/lib/api";
 import { downloadCsvExport, saveBlob } from "@/lib/download";
 import type {
+  PriceBuilderRead,
   BulkResult,
   ProjectBulkAction,
   Milestone,
@@ -383,6 +384,31 @@ export function useChangeProjectStatus() {
     },
     (data) => `Status changed to ${data.project.status.name}`
   );
+}
+
+/**
+ * The project's own price builder workbook: without `apply` the server answers what it read
+ * (nothing saved); with `apply` the agreed hours (or `hours`) become the project's planned hours.
+ */
+export function useProjectPriceBuilderImport(id: string) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async ({ file, apply, hours }: { file: File; apply?: boolean; hours?: number }) => {
+      const form = new FormData();
+      form.append("file", file);
+      if (apply) form.append("apply", "1");
+      if (apply && hours !== undefined) form.append("hours", String(hours));
+      return (await api.post<PriceBuilderRead>(`/projects/${id}/price-builder`, form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 120_000 })).data;
+    },
+    onSuccess: (data) => {
+      if (!data.applied) return;
+      if (data.detail) applyDetail(queryClient, data.detail);
+      void queryClient.invalidateQueries({ queryKey: ["work-reports", "hours-usage"] });
+      toast.success(`Planned hours set to ${data.estimatedHours} h from the price builder`);
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error)),
+  });
 }
 
 /** Set / clear a project's planned hours (Nazeer, the traffic managers and leadership). */

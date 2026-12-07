@@ -63,6 +63,8 @@ import { nextTaskNumber } from "../lib/taskNumbers.js";
 import { stopTimersWhere } from "../lib/timeLogs.js";
 import { Brand } from "../models/Brand.js";
 import { canSetBrandHours } from "../lib/brandAccess.js";
+import { loadWorkbook } from "../lib/manpower/sheet.js";
+import { readPriceBuilder } from "../lib/priceBuilder.js";
 import { typeTag } from "../lib/tags.js";
 import { Department } from "../models/Department.js";
 import { Meeting } from "../models/Meeting.js";
@@ -411,7 +413,7 @@ export async function loadProjectDetail(projectId: mongoose.Types.ObjectId, user
   const canApprove = raw.approval?.status === "pending" && (await isProjectApprover(user._id as mongoose.Types.ObjectId));
 
   const today = appToday();
-  const [counts, logged, overdueTasks, milestones, milestoneTasks] = await Promise.all([
+  const [counts, logged, overdueTasks, milestones, milestoneTasks, estimates] = await Promise.all([
     taskCountsByProject([projectId]),
     loggedTotalsByProject([projectId]),
     Task.countDocuments({ project: projectId, status: { $ne: "completed" }, dueDate: { $lt: today } }),
@@ -426,6 +428,10 @@ export async function loadProjectDetail(projectId: mongoose.Types.ObjectId, user
         },
       },
     ]),
+    Task.aggregate<{ _id: null; minutes: number; tasks: number }>([
+      { $match: { project: projectId, estimateMinutes: { $gt: 0 } } },
+      { $group: { _id: null, minutes: { $sum: "$estimateMinutes" }, tasks: { $sum: 1 } } },
+    ]),
   ]);
   const totals = logged.get(projectId.toString());
   const byMilestone = new Map(milestoneTasks.map((m) => [m._id.toString(), m]));
@@ -437,6 +443,9 @@ export async function loadProjectDetail(projectId: mongoose.Types.ObjectId, user
     approvedMinutes: totals?.approvedMinutes ?? 0,
     pendingMinutes: totals?.pendingMinutes ?? 0,
     allocatedMinutes: raw.hoursAllocated ? Math.round(raw.hoursAllocated * 60) : null,
+    // Task estimates entered so far: they add up against the planned hours as tasks are created.
+    taskEstimateMinutes: estimates[0]?.minutes ?? 0,
+    tasksWithEstimate: estimates[0]?.tasks ?? 0,
     earnings: canViewRates(user, raw) ? (totals?.earnings ?? 0) : null,
     memberCount: raw.members.length,
     milestones: {
@@ -2616,6 +2625,78 @@ export async function setProjectPlannedHours(req: Request, res: Response): Promi
     });
   }
   await respondDetail(res, project._id as mongoose.Types.ObjectId, user);
+}
+
+/**
+ * POST /api/projects/:id/price-builder — the project's own price builder workbook (.xlsx, `file`;
+ * kept in memory only). Without `apply` it answers what was read (nothing saved). With `apply=1`
+ * the agreed hours become the project's planned hours (`hours` overrides the total read) and the
+ * hours by role and the average agreed rate are kept on the project (they price the time of
+ * people without a rate of their own, before the brand's). Same people as the planned hours.
+ */
+export async function importProjectPriceBuilder(req: Request, res: Response): Promise<void> {
+  const project = await getViewableProjectOr404(req, res);
+  if (!project) return;
+  const user = req.user!;
+  if (!(await canSetBrandHours(user))) {
+    res.status(403).json({ error: "Only Nazeer, the traffic managers and leadership can import a project's price builder" });
+    return;
+  }
+  const file = req.file;
+  if (!file?.buffer?.length) {
+    res.status(400).json({ error: "Choose the price builder workbook (.xlsx)" });
+    return;
+  }
+  if (file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b) {
+    res.status(415).json({ error: "This isn't an .xlsx workbook" });
+    return;
+  }
+  let read: ReturnType<typeof readPriceBuilder>;
+  try {
+    read = readPriceBuilder(await loadWorkbook(file.buffer));
+  } catch {
+    res.status(422).json({ error: "Couldn't read this workbook — save it again as .xlsx and retry" });
+    return;
+  }
+  if (!read || read.totalHours <= 0) {
+    res.status(422).json({ error: "No agreed hours found: the workbook needs a sheet that starts with \"Item\" and has \"Number of Hours\" with the roles under it" });
+    return;
+  }
+  const fileName = (file.originalname ?? "price-builder.xlsx").replace(/[\r\n]+/g, " ").slice(0, 120);
+  const body = (req.body ?? {}) as { apply?: unknown; hours?: unknown };
+  if (body.apply !== "1" && body.apply !== "true" && body.apply !== true) {
+    res.json({ fileName, ...read, applied: false });
+    return;
+  }
+  let hours = read.totalHours;
+  if (body.hours !== undefined && body.hours !== null && body.hours !== "") {
+    const n = Number(body.hours);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) {
+      res.status(400).json({ error: "Planned hours must be a number from 0 to 1,000,000", field: "hours" });
+      return;
+    }
+    hours = Math.round(n * 10) / 10;
+  }
+  const before = project.hoursAllocated ?? null;
+  await Project.updateOne(
+    { _id: project._id },
+    {
+      $set: {
+        hoursAllocated: hours,
+        priceBuilder: { fileName, at: new Date(), by: user._id, totalHours: read.totalHours, value: read.value, blendedRate: read.blendedRate, roles: read.roles },
+      },
+    }
+  );
+  logActivity({
+    action: "project_updated",
+    actor: user,
+    targetType: "project",
+    targetId: project._id as mongoose.Types.ObjectId,
+    targetName: project.name,
+    details: { changed: ["hoursAllocated", "priceBuilder"], from: before, to: hours, file: fileName },
+    ip: req.ip,
+  });
+  res.json({ fileName, ...read, applied: true, estimatedHours: hours, detail: await loadProjectDetail(project._id as mongoose.Types.ObjectId, user) });
 }
 
 /** PUT /api/projects/:id/pin. */

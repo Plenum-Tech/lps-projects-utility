@@ -37,6 +37,7 @@ export default [
     route("approvals/:id", "routes/approvals.change.tsx"),
     route("timesheet", "routes/timesheet.tsx"),
     route("timesheet/performance", "routes/timesheet.performance.tsx"),
+    route("timesheet/hours", "routes/timesheet.hours.tsx"),
     route("timelogs", "routes/timelogs.tsx"),
     route("reports/delivery", "routes/reports.delivery.tsx"),
     route("reports/tasks", "routes/reports.tasks.tsx"),
