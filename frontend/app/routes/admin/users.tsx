@@ -412,7 +412,10 @@ function UsersTab({ onEdit }: { onEdit: (user: User | "new") => void }) {
                               />
                             </TableHead>
                             <TableHead>Employee</TableHead>
-                            <TableHead>Role</TableHead>
+                            <TableHead>Job title</TableHead>
+                            <TableHead title="What the person may do in the app (not their job title)">
+                              Access
+                            </TableHead>
                             <TableHead>Department</TableHead>
                             <TableHead>Joined</TableHead>
                             <TableHead className="text-right">
@@ -470,22 +473,18 @@ function UsersTab({ onEdit }: { onEdit: (user: User | "new") => void }) {
                                       <p className="truncate text-xs text-muted-foreground">
                                         {user.email}
                                       </p>
-                                      {(user.employeeId ||
-                                        user.designation) && (
-                                        <p className="truncate text-xs text-muted-foreground">
-                                          {user.employeeId && (
-                                            <span className="font-mono">
-                                              {user.employeeId}
-                                            </span>
-                                          )}
-                                          {user.employeeId && user.designation
-                                            ? " · "
-                                            : ""}
-                                          {user.designation}
+                                      {user.employeeId && (
+                                        <p className="truncate font-mono text-xs text-muted-foreground">
+                                          {user.employeeId}
                                         </p>
                                       )}
                                     </div>
                                   </div>
+                                </TableCell>
+                                <TableCell className="max-w-56 text-sm">
+                                  {user.designation || (
+                                    <span className="text-muted-foreground">—</span>
+                                  )}
                                 </TableCell>
                                 <TableCell>
                                   {user.isGuest ? (
