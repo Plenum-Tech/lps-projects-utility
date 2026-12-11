@@ -285,6 +285,7 @@ async function permissions(user: IUser) {
     canCreate: canCreateBrand(user),
     canManage: canManageBrand(user),
     canRename: canRenameBrand(user),
+    canConvertPitch: canManageBrand(user),
     canSetHours: await canSetBrandHours(user),
     canEditPlan: canEditManpower(user),
     canApprove: await isProjectApprover(user._id as mongoose.Types.ObjectId),

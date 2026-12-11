@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { LuArrowLeft, LuArrowRightLeft, LuCircleX, LuClock, LuDownload, LuExternalLink, LuLoaderCircle, LuPaperclip, LuPencil, LuPlus, LuScissors, LuSparkles, LuTags, LuTrash2, LuUndo2, LuX } from "react-icons/lu";
+import { LuArrowLeft, LuArrowRightLeft, LuCircleX, LuClock, LuDownload, LuExternalLink, LuLoaderCircle, LuPaperclip, LuPencil, LuPlus, LuScissors, LuTrophy, LuSparkles, LuTags, LuTrash2, LuUndo2, LuX } from "react-icons/lu";
 
 import { PlanEmailBanner } from "@/components/manpower/plan-send-banner";
 import { AllocCell, CellLegend, cellTone, PendingPlanBanner, planVersionText, SaveBar, StatusDot, teamCell, useNameOf, usePlanEdits } from "@/components/brands/alloc-cell";
@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useBrandDetail, useDeleteBrandFile, useMovePreview, useMoveProjects, usePatchBrand, useRenameBrand, useSplitBrand, useUploadBrandFiles } from "@/hooks/use-brand-dashboard";
+import { useBrandDetail, useDeleteBrandFile, useMovePreview, useMoveProjects, usePatchBrand, useRenameBrand, useSplitBrand, useUploadBrandFiles, useConvertPitchToBrand } from "@/hooks/use-brand-dashboard";
 import { useBrandScopeVersions, useScopeMatch } from "@/hooks/use-brand-scope";
 import { useScopeUnits } from "@/hooks/use-scope-units";
 import { useBrands, useExtractBrandScope } from "@/hooks/use-brands";
@@ -912,6 +912,7 @@ export function BrandPage({ id, month, onMonth }: { id: string; month: string; o
   // While the scope is being edited, the read-only view (table, other scope, match) is hidden: one copy on screen.
   const [scopeEditing, setScopeEditing] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const convert = useConvertPitchToBrand();
   // Projects list: the month's projects, or every open one; ticked ones can move to another brand.
   const [allProjects, setAllProjects] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -1049,6 +1050,22 @@ export function BrandPage({ id, month, onMonth }: { id: string; month: string; o
               }}
             >
               <LuPencil aria-hidden /> Edit scope
+            </Button>
+          )}
+          {b.isPitch && data.canConvertPitch && b.status !== "pending" && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={convert.isPending}
+              onClick={() =>
+                window.confirm(
+                  `Convert ${b.name} from a pitch to a brand?
+
+Its name, scope, team, plan lines and projects stay as they are. Its pitch project stays in the pitch tracker; new projects are ordinary ones.`
+                ) && convert.mutate(b._id)
+              }
+            >
+              <LuTrophy aria-hidden /> Convert to brand
             </Button>
           )}
           {data.canCreate && b.status !== "pending" && (

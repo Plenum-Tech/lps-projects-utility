@@ -3493,6 +3493,8 @@ interface BrandDashboardBase {
   canManage: boolean;
   /** Admins only (not the brand creators): rename the brand, applied at once. */
   canRename?: boolean;
+  /** Nazeer and leadership: turn a won pitch into a brand. */
+  canConvertPitch?: boolean;
   /** Nazeer, traffic managers and leadership: enter a brand's estimated hours per month. */
   canSetHours?: boolean;
   canEditPlan: boolean;

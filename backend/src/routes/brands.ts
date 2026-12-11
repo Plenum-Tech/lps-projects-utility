@@ -5,7 +5,7 @@ import { previewPitchImport, runPitchImport } from "../controllers/pitchImport.j
 import { exportPitches, listPitches, recordPitchOutcome, updatePitch } from "../controllers/pitches.js";
 import { brandReadiness } from "../controllers/brandReadiness.js";
 import { previewMonthMigration, runMigration } from "../controllers/monthMigration.js";
-import { createBrand, decideBrand, deleteBrand, listBrands, moveProjects, previewMoveProjects, renameBrand, setBrandEstimatedHours, importPriceBuilder, updateBrand } from "../controllers/brands.js";
+import { createBrand, decideBrand, deleteBrand, listBrands, moveProjects, previewMoveProjects, renameBrand, setBrandEstimatedHours, importPriceBuilder, updateBrand, convertPitchToBrand } from "../controllers/brands.js";
 import { brandDetail, brandOverview, deleteBrandFile, downloadBrandFile, splitBrand, uploadBrandFiles } from "../controllers/brandDashboard.js";
 import { requireBrandCreator, requireBrandManager, requireBrandRenamer } from "../lib/brandAccess.js";
 import { uploadTaskFilesMiddleware } from "../controllers/taskFiles.js";
@@ -51,6 +51,8 @@ router.get("/:id/scope-versions", listScopeVersions);
 router.post("/:id/split", requireBrandCreator, splitBrand);
 // Rename (admins only, applied at once) and moving projects to another brand (leadership; others → approval).
 router.post("/:id/rename", requireBrandRenamer, renameBrand);
+// A won pitch becomes a brand (brand creators and leadership; checked in the handler).
+router.post("/:id/convert-to-brand", convertPitchToBrand);
 // Estimated hours per month: Nazeer, traffic managers and leadership (checked in the handler).
 router.patch("/:id/estimated-hours", setBrandEstimatedHours);
 // The price builder workbook → the brand's estimated hours (same people; checked in the handler).

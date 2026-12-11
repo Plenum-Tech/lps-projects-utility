@@ -278,6 +278,20 @@ export function useRenameBrand() {
   });
 }
 
+/** A won pitch becomes a brand: only the pitch mark goes. */
+export function useConvertPitchToBrand() {
+  const invalidate = useInvalidateAll();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async (id: string) => (await api.post<{ brand: Brand }>(`/brands/${id}/convert-to-brand`)).data,
+    onSuccess: (data) => {
+      invalidate();
+      toast.success(`${data.brand.name} is now a brand.`);
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
 /** What moving the ticked projects to another brand would do (no changes). */
 export function useMovePreview(id: string, projectIds: string[], targetBrandId: string | null) {
   return useQuery({

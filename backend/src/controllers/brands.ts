@@ -650,6 +650,43 @@ export async function renameBrand(req: Request, res: Response): Promise<void> {
   });
 }
 
+/**
+ * POST /api/brands/:id/convert-to-brand — a won pitch becomes a brand (brand creators and
+ * leadership, applied at once). Only the pitch mark goes: the name, scope, leads, team, plan
+ * lines and projects stay as they are, and the Pitch projects stay in the pitch tracker as its
+ * history. New projects are then ordinary ones (they no longer land in the pitch tracker).
+ */
+export async function convertPitchToBrand(req: Request, res: Response): Promise<void> {
+  const brand = await findBrandOr404(req, res);
+  if (!brand) return;
+  const user = req.user!;
+  if (!canManageBrand(user)) {
+    res.status(403).json({ error: "Only leadership and Nazeer can convert a pitch to a brand" });
+    return;
+  }
+  if (!brand.isPitch) {
+    res.status(400).json({ error: `${brand.name} is already a brand, not a pitch` });
+    return;
+  }
+  if ((brand.status ?? "approved") !== "approved") {
+    res.status(409).json({ error: `${brand.name} is waiting for approval. It can be converted once it's approved.` });
+    return;
+  }
+  await Brand.updateOne({ _id: brand._id }, { $set: { isPitch: false } });
+  brand.isPitch = false;
+  logActivity({
+    action: "settings_updated",
+    actor: user,
+    targetType: "brand",
+    targetId: brand._id as mongoose.Types.ObjectId,
+    targetName: brand.name,
+    details: { brand: "updated", changed: ["isPitch"], from: true, to: false, via: "convert_to_brand" },
+    ip: req.ip,
+  });
+  const counts = await projectCounts([brand._id as mongoose.Types.ObjectId]);
+  res.json({ brand: serialize(brand, counts.get(String(brand._id))?.total ?? 0, counts.get(String(brand._id))?.archived ?? 0) });
+}
+
 /** Body of a move: `{ projectIds, targetBrandId }` → the source brand, target and projects (or a response sent). */
 async function moveInput(req: Request, res: Response) {
   const from = await findBrandOr404(req, res);
