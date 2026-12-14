@@ -1999,6 +1999,10 @@ export interface Project {
   migratedFrom?: string | null;
   /** Readiness score (leadership: every project; a manager: their own). */
   readiness?: ProjectReadiness;
+  /** The brand's hours per month, when the project has no planned hours of its own. */
+  brandPlannedHours?: number | null;
+  /** A running project (not a pitch) with no planned hours of its own or from its brand. Flagged, never blocked. */
+  plannedHoursMissing?: boolean;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -3498,6 +3502,8 @@ interface BrandDashboardBase {
   /** Nazeer, traffic managers and leadership: enter a brand's estimated hours per month. */
   canSetHours?: boolean;
   canEditPlan: boolean;
+  /** Plan editors, brand not in this month's plan: the earlier month (YYYY-MM) its team can be copied from. */
+  copyPlanFrom?: string | null;
   canApprove: boolean;
   canSeeUtilisation: boolean;
   people: Record<string, BrandPersonLoad>;

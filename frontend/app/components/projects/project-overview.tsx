@@ -162,9 +162,18 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
                 </p>
               </>
             ) : (
-              <p className="text-xs text-muted-foreground">
-                Planned hours are not set for this project.
-              </p>
+              project.plannedHoursMissing ? (
+                <p className="rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs font-medium text-destructive">
+                  Planned hours are missing. Every project needs them: Nazeer, the traffic managers or leadership enter them with Set planned hours or
+                  Import price builder. Work on the project is not blocked.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {project.brandPlannedHours !== null && project.brandPlannedHours !== undefined
+                    ? `No planned hours of its own: the reports compare it with the brand's ${project.brandPlannedHours} h per month.`
+                    : "Planned hours are not set for this project."}
+                </p>
+              )
             )}
             {(stats.taskEstimateMinutes ?? 0) > 0 && (
               <p className={cn("text-xs", allocated && (stats.taskEstimateMinutes ?? 0) > allocated ? "text-destructive" : "text-muted-foreground")}>

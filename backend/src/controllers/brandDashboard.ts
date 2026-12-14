@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { logActivity } from "../lib/activityLog.js";
@@ -9,7 +10,7 @@ import { copyGridFsFile, deleteFromGridFs, openGridFsDownload, uploadToGridFs } 
 import { isLeadershipUser } from "../lib/leadership.js";
 import { linkProjectsToRows } from "../lib/manpower/match.js";
 import { canEditManpower } from "../lib/manpowerAccess.js";
-import { MANPOWER_ROLE_KEYS, MANPOWER_ROLES } from "../lib/manpowerRoles.js";
+import { MANPOWER_LIMITS, MANPOWER_ROLE_KEYS, MANPOWER_ROLES } from "../lib/manpowerRoles.js";
 import { isInvalidObjectId, param } from "../lib/projectAccess.js";
 import { isProjectApprover } from "../lib/projectApproval.js";
 import { currentAppMonth, projectMonth, projectRunsIn } from "../lib/projectExpiry.js";
@@ -123,6 +124,8 @@ function rolesOfLines(lines: IManpowerRow[], person: (id: string) => Person): { 
 /** Everything the Brands pages need for one month, computed once. */
 async function monthContext(month: string, user: IUser, onlyBrand?: mongoose.Types.ObjectId) {
   const brandFilter = onlyBrand ? { _id: onlyBrand } : visibleBrands(user);
+  // This month and the next one carry over by themselves from the month before.
+  await (await import("../lib/planCarry.js")).carryPlanForward(month);
   const [brands, plan, pending, projects, allBrandNames, load] = await Promise.all([
     Brand.find(brandFilter).sort({ nameKey: 1, name: 1 }).lean(),
     latestPlan(month),
@@ -463,6 +466,8 @@ export async function brandDetail(req: Request, res: Response): Promise<void> {
     planVersion: ctx.plan?.version ?? null,
     pendingPlan: ctx.pendingPlan,
     planNotice: await planNoticeFor(month, user),
+    // Not in this month's plan yet: the earlier month its team can be copied from (plan editors).
+    copyPlanFrom: canEditManpower(user) && summary.planLines.length === 0 ? await planCopySource(brand._id as mongoose.Types.ObjectId, month) : null,
     max: ctx.max,
     roles: MANPOWER_ROLES,
     ...(await permissions(user)),
@@ -690,4 +695,83 @@ export async function deleteBrandFile(req: Request, res: Response): Promise<void
     ip: req.ip,
   });
   res.json({ success: true });
+}
+
+const hasBrandLines = (rows: IManpowerRow[] | undefined, brandId: string) => (rows ?? []).some((r) => r.brand && String(r.brand) === brandId);
+
+/** The latest month before `month` whose approved plan has lines for the brand (the copy source), or null. */
+async function planCopySource(brandId: mongoose.Types.ObjectId, month: string): Promise<string | null> {
+  const months = ((await ManpowerPlan.distinct("month", { month: { $lt: month }, "rows.brand": brandId })) as string[]).sort().reverse().slice(0, 12);
+  for (const m of months) {
+    const plan = await latestPlan(m);
+    if (hasBrandLines(plan?.toObject().rows as IManpowerRow[] | undefined, String(brandId))) return m;
+  }
+  return null;
+}
+
+/**
+ * POST /api/brands/:id/copy-plan — `{ from, to }` (YYYY-MM). Plan editors: the brand's lines in the
+ * `from` month's approved manpower plan are copied as they are into the `to` month, as a new plan
+ * version. Brand creators and leadership: live at once (like the month migration); anyone else's
+ * copy waits for leadership approval. A brand that already has lines in `to` is left alone.
+ */
+export async function copyBrandPlan(req: Request, res: Response): Promise<void> {
+  const brand = await findBrandOr404(req, res);
+  if (!brand) return;
+  const user = req.user!;
+  if (!canEditManpower(user)) {
+    res.status(403).json({ error: "Only leadership and Nazeer can change the manpower plan" });
+    return;
+  }
+  const { from, to } = (req.body ?? {}) as { from?: unknown; to?: unknown };
+  if (typeof from !== "string" || typeof to !== "string" || !MONTH.test(from) || !MONTH.test(to) || from === to) {
+    res.status(400).json({ error: "from and to must be two different months (YYYY-MM)" });
+    return;
+  }
+  const brandId = String(brand._id);
+  const fromPlan = await latestPlan(from);
+  const lines = ((fromPlan?.toObject().rows ?? []) as IManpowerRow[]).filter((r) => r.brand && String(r.brand) === brandId);
+  if (lines.length === 0) {
+    res.status(400).json({ error: `${brand.name} has no lines in the approved ${from} manpower plan to copy` });
+    return;
+  }
+  const [toPlan, pending] = await Promise.all([latestPlan(to), ManpowerPlan.findOne({ month: to, status: "pending" }).sort({ version: -1 }).select("rows").lean()]);
+  const toRows = (toPlan?.toObject().rows ?? []) as IManpowerRow[];
+  if (hasBrandLines(toRows, brandId)) {
+    res.status(409).json({ error: `${brand.name} is already in the ${to} manpower plan. Change its team there instead.` });
+    return;
+  }
+  const live = canManageBrand(user);
+  if (!live && hasBrandLines(pending?.rows as IManpowerRow[] | undefined, brandId)) {
+    res.status(409).json({ error: `${brand.name} already has lines waiting for approval in the ${to} manpower plan` });
+    return;
+  }
+  const keys = new Set(toRows.map((r) => r.key));
+  const added = lines.map((r) => {
+    const key = keys.has(r.key) ? randomUUID() : r.key;
+    keys.add(key);
+    return { ...r, key };
+  });
+  const { writePlanVersion } = await import("./manpower.js");
+  try {
+    const saved = await writePlanVersion({
+      month: to,
+      before: toRows,
+      latestVersion: toPlan?.version ?? null,
+      rows: [...toRows, ...added],
+      note: `${brand.name}: team copied from ${from}`.slice(0, MANPOWER_LIMITS.versionNoteMax),
+      maxProjectsPerPerson: toPlan?.maxProjectsPerPerson ?? fromPlan!.maxProjectsPerPerson,
+      source: "copy",
+      actor: user,
+      ip: req.ip,
+      autoApprove: live,
+    });
+    res.status(201).json({ brand: brand.name, from, to, version: saved.version, lines: added.length, pendingApproval: Boolean(saved.pendingApproval) });
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      res.status(409).json({ error: "Someone saved this month's plan at the same moment. Try again." });
+      return;
+    }
+    throw err;
+  }
 }

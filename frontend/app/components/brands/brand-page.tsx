@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useBrandDetail, useDeleteBrandFile, useMovePreview, useMoveProjects, usePatchBrand, useRenameBrand, useSplitBrand, useUploadBrandFiles, useConvertPitchToBrand } from "@/hooks/use-brand-dashboard";
+import { useBrandDetail, useDeleteBrandFile, useMovePreview, useMoveProjects, usePatchBrand, useRenameBrand, useSplitBrand, useUploadBrandFiles, useConvertPitchToBrand, useCopyBrandPlan } from "@/hooks/use-brand-dashboard";
 import { useBrandScopeVersions, useScopeMatch } from "@/hooks/use-brand-scope";
 import { useScopeUnits } from "@/hooks/use-scope-units";
 import { useBrands, useExtractBrandScope } from "@/hooks/use-brands";
@@ -913,6 +913,7 @@ export function BrandPage({ id, month, onMonth }: { id: string; month: string; o
   const [scopeEditing, setScopeEditing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const convert = useConvertPitchToBrand();
+  const copyPlan = useCopyBrandPlan();
   // Projects list: the month's projects, or every open one; ticked ones can move to another brand.
   const [allProjects, setAllProjects] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -1219,6 +1220,30 @@ Its name, scope, team, plan lines and projects stay as they are. Its pitch proje
               ? `Not in the ${monthLabel(month)} plan — pick people below to add a line.`
               : `Not in the ${monthLabel(month)} plan.`}
         </p>
+        {data.copyPlanFrom && b.planLines.length === 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs">
+            <span>
+              {b.name} was in the {monthLabel(data.copyPlanFrom)} plan. Copy that team into {monthLabel(month)} as it is; you can change it afterwards.
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={copyPlan.isPending}
+              onClick={() => {
+                const from = data.copyPlanFrom!;
+                const when = data.planSavesApproved || data.canManage ? "It applies at once." : "It waits for leadership approval.";
+                if (
+                  window.confirm(
+                    `Copy ${b.name}'s team from ${monthLabel(from)} into the ${monthLabel(month)} manpower plan?\n\nThe same people in the same roles are copied as they are. ${when} You can change the team afterwards.`
+                  )
+                )
+                  copyPlan.mutate({ id: b._id, from, to: month });
+              }}
+            >
+              {copyPlan.isPending ? "Copying…" : `Copy team from ${monthLabel(data.copyPlanFrom)}`}
+            </Button>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="text-sm">
             <tbody>

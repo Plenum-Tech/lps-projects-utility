@@ -44,6 +44,8 @@ export interface IManpowerPlan extends mongoose.Document {
   /** People on more rows than this are flagged as over-allocated. */
   maxProjectsPerPerson: number;
   source: ManpowerSource;
+  /** A copy made by itself from the month before (lib/planCarry.ts): the month and version it was copied from. */
+  carriedFrom?: { month: string; version: number } | null;
   /** Leadership approval: only approved versions are used (older versions have none = approved). */
   status: "approved" | "pending" | "rejected" | "superseded";
   /**
@@ -95,6 +97,7 @@ const manpowerPlanSchema = new Schema<IManpowerPlan>(
     source: { type: String, enum: MANPOWER_SOURCES, default: "edit" },
     status: { type: String, enum: ["approved", "pending", "rejected", "superseded"], default: "approved" },
     baseVersion: { type: Number, default: null },
+    carriedFrom: { type: new Schema({ month: { type: String, required: true }, version: { type: Number, required: true } }, { _id: false }), default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }

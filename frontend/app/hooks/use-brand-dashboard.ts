@@ -292,6 +292,21 @@ export function useConvertPitchToBrand() {
   });
 }
 
+/** Copy the brand's manpower plan lines from one month into another, as they are. */
+export function useCopyBrandPlan() {
+  const invalidate = useInvalidateAll();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async (vars: { id: string; from: string; to: string }) =>
+      (await api.post<{ brand: string; from: string; to: string; version: number; lines: number; pendingApproval: boolean }>(`/brands/${vars.id}/copy-plan`, { from: vars.from, to: vars.to })).data,
+    onSuccess: (data) => {
+      invalidate();
+      toast.success(data.pendingApproval ? `${data.brand}: team copied and waiting for leadership approval.` : `${data.brand}: team copied into the plan.`);
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
 /** What moving the ticked projects to another brand would do (no changes). */
 export function useMovePreview(id: string, projectIds: string[], targetBrandId: string | null) {
   return useQuery({

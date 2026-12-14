@@ -169,6 +169,7 @@ export async function listPlanRows(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: "month must be YYYY-MM" });
     return;
   }
+  await (await import("../lib/planCarry.js")).carryPlanForward(month);
   const plan = await ManpowerPlan.findOne({ month, ...APPROVED_PLAN }).sort({ version: -1 }).populate("rows.brand", "name").select("version rows.key rows.name rows.type rows.brand rows.section").lean();
   if (!plan) {
     res.json({ month, version: null, rows: [] });
@@ -195,6 +196,8 @@ export async function getPlan(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: "month must be YYYY-MM" });
     return;
   }
+  // This month and the next one carry over by themselves from the month before.
+  await (await import("../lib/planCarry.js")).carryPlanForward(month);
   const versions = await ManpowerPlan.find({ month })
     .sort({ version: -1 })
     .select("version note source status createdAt createdBy rows.key")

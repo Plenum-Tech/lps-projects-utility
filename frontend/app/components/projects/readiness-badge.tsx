@@ -32,3 +32,19 @@ export function ReadinessBadge({ readiness, className }: { readiness: ProjectRea
     </span>
   );
 }
+
+/** Red pill on a running project that has no planned hours (its own or its brand's). It never blocks anyone. */
+export function PlannedHoursMissingBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn("inline-flex items-center rounded-full bg-critical/10 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-critical", className)}
+      title={[
+        "This project has no planned hours, and its brand has no hours per month either.",
+        "Nazeer, the traffic managers or leadership enter them on the project page: Hours > Set planned hours, or Import price builder.",
+        "Work is not blocked.",
+      ].join("\n")}
+    >
+      No planned hours
+    </span>
+  );
+}

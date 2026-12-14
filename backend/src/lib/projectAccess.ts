@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
-import { readinessOf, type Readiness } from "./projectReadiness.js";
+import { isPitchProject, readinessOf, type Readiness } from "./projectReadiness.js";
+import { projectBrandId } from "./hoursUsage.js";
+import { Brand } from "../models/Brand.js";
 import { isLeadershipUser } from "./leadership.js";
 import mongoose from "mongoose";
 import { isGuestUser } from "./guests.js";
@@ -370,6 +372,15 @@ export async function serializeProjects(
   const readiness = scored.length ? await readinessOf(scored) : new Map<string, Readiness>();
   const pinned = new Set((user.pinnedProjects ?? []).map((id) => id.toString()));
   const today = appToday().getTime();
+  // Planned hours: the project's own, else its brand's hours per month. A running project with neither is flagged.
+  const rawBrandId = (p: IProject) => projectBrandId(p.toObject({ depopulate: true }) as unknown as { brand?: unknown; naming?: { brand?: unknown } | null });
+  const brandIds = [...new Set(projects.map(rawBrandId).filter((id): id is string => Boolean(id) && mongoose.isValidObjectId(id)))];
+  const brandHours = new Map(
+    (brandIds.length ? await Brand.find({ _id: { $in: brandIds } }).select("estimatedHours").lean<Array<{ _id: mongoose.Types.ObjectId; estimatedHours?: number | null }>>() : []).map((b) => [
+      String(b._id),
+      b.estimatedHours ?? null,
+    ])
+  );
 
   return projects.map((p) => {
     const json = p.toJSON() as Record<string, unknown>;
@@ -407,6 +418,12 @@ export async function serializeProjects(
     if (ready) json.readiness = ready;
     json.closesOn = projectClosesOn(p);
     json.expired = isProjectExpired(p);
+    const ownHours = raw.hoursAllocated !== null && raw.hoursAllocated !== undefined && raw.hoursAllocated > 0;
+    const brandId = rawBrandId(p);
+    const fromBrand = brandId ? (brandHours.get(brandId) ?? null) : null;
+    json.brandPlannedHours = ownHours ? null : fromBrand;
+    // Flagged, never blocked: pitches, closed and archived projects are left alone.
+    json.plannedHoursMissing = !ownHours && fromBrand === null && !p.archivedAt && !status?.isCompleted && !isProjectExpired(p) && !isPitchProject(raw);
     return json;
   });
 }

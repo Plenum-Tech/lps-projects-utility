@@ -40,7 +40,7 @@ export function previousMonth(month: string): string {
 }
 
 /** The job acts as leadership: the first projects approver (Aasim), else an admin. */
-async function jobActor(): Promise<IUser | null> {
+export async function jobActor(): Promise<IUser | null> {
   const approvers = await projectApproverIds();
   let user: IUser | null = null;
   for (const id of approvers) {
@@ -132,7 +132,10 @@ export async function runMonthlyRetainers(now: Date = new Date(), options: { mon
     return result;
   }
   result.ran = true;
-  result.plan = await copyPlan(month, actor);
+  // The month's plan: the carried copy of last month's latest version (made already when someone opened the month).
+  const { carryPlanForward } = await import("./planCarry.js");
+  const carried = await carryPlanForward(month, { force: true });
+  result.plan = carried ? { copiedFrom: `${carried.from} v${carried.fromVersion}`, version: carried.version, lines: carried.lines } : await copyPlan(month, actor);
   // Projects aren't copied any more: last month's projects with open tasks carry on into this
   // month (same project and name, old and new tasks together); finished ones stay in their month.
   const { carryOpenProjects } = await import("./projectCarry.js");
