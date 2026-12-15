@@ -139,6 +139,8 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
   const [q, setQ] = useState("");
   // Brands not active in the month: collapsed until opened (a search shows them).
   const [showInactive, setShowInactive] = useState(false);
+  // The active brands can be folded away the same way (open until closed; a search shows them).
+  const [showActive, setShowActive] = useState(true);
 
   // Active brands, plus every brand of an organisation with an active brand (ENOC → Zoom, Autopro, Tasjeel …).
   const base = useMemo(() => {
@@ -157,6 +159,7 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
   }, [base, data, q, filter]);
 
   const inactiveOpen = showInactive || q.trim() !== "";
+  const activeOpen = showActive || q.trim() !== "";
   // Active this month = in the month's live manpower plan (its latest approved version) or with a
   // project running in the month; the other valid brands are listed below a divider.
   const sections = useMemo(
@@ -262,6 +265,21 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
             <tbody>
               {sections.map((section) => (
                 <Fragment key={section.idle ? "idle" : "current"}>
+                {!section.idle && section.groups.length > 0 && (
+                  <tr
+                    className="cursor-pointer border-b bg-muted hover:bg-muted/70"
+                    onClick={() => setShowActive((v) => !v)}
+                    aria-expanded={activeOpen}
+                  >
+                    <td colSpan={9} className="px-3 py-2 text-xs font-medium text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        {activeOpen ? <LuChevronDown aria-hidden className="size-4" /> : <LuChevronRight aria-hidden className="size-4" />}
+                        Active in {monthLabel(month)} — in the month&apos;s manpower plan or with projects · {list.filter(isActiveIn).length} brands
+                        <span className="font-normal text-primary">{activeOpen ? "Hide" : "Show"}</span>
+                      </span>
+                    </td>
+                  </tr>
+                )}
                 {section.idle && section.groups.length > 0 && (
                   <tr
                     className="cursor-pointer border-b bg-muted hover:bg-muted/70"
@@ -277,7 +295,7 @@ export function BrandsOverview({ month, data, isPending, error, refetch }: { mon
                     </td>
                   </tr>
                 )}
-              {(!section.idle || inactiveOpen) && section.groups.map((g) => (
+              {(section.idle ? inactiveOpen : activeOpen) && section.groups.map((g) => (
                 <Fragment key={g.org || g.brands[0]!._id}>
                 {g.org && (
                   <tr className="border-b bg-muted/50">

@@ -11,7 +11,6 @@ import {
 } from "react-icons/lu";
 
 import { StatCard } from "@/components/globals/query-states";
-import { ProjectPriceBuilder } from "@/components/projects/project-price-builder";
 import { PlannedHoursEditor } from "@/components/projects/planned-hours-editor";
 import { ProgressBar } from "@/components/projects/project-badges";
 import { Badge } from "@/components/ui/badge";
@@ -82,9 +81,54 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
     fill: `var(--color-${status})`,
   }));
 
+  const hoursSource = project.priceBuilder
+    ? `Planned hours come from this project's price builder: "${project.priceBuilder.fileName}" (${project.priceBuilder.totalHours} h agreed), read on ${new Date(project.priceBuilder.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`
+    : "Logged time (approved + pending) against the planned hours. Planned hours come from the price builder (the brand's hours per month when the project was created, or this project's own workbook).";
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div
+          className={cn("rounded-xl border bg-card p-4 text-card-foreground", !allocated && "border-destructive/60 bg-destructive/5")}
+          title={hoursSource}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <p className={cn("text-xs font-medium tracking-wide uppercase", allocated ? "text-muted-foreground" : "text-destructive")}>Planned hours</p>
+            <span className={cn("flex size-7 items-center justify-center rounded-lg", allocated ? "bg-muted text-muted-foreground" : "bg-destructive/10 text-destructive")}>
+              <LuHourglass aria-hidden className="size-4" />
+            </span>
+          </div>
+          <div className="mt-2">
+            {permissions.canSetPlannedHours ? (
+              <PlannedHoursEditor inline projectId={project._id} hours={project.hoursAllocated ?? null} />
+            ) : (
+              <p className={cn("font-heading text-2xl font-semibold tracking-tight tabular-nums", !allocated && "text-destructive")}>
+                {allocated ? formatMinutes(allocated) : "Not set"}
+              </p>
+            )}
+          </div>
+          {allocated ? (
+            <>
+              <ProgressBar value={hoursPercent} tone={hoursTone} className="mt-2 h-1.5" />
+              <p className={cn("mt-1 text-xs", hoursTone === "destructive" ? "text-destructive" : "text-muted-foreground")}>
+                {formatMinutes(stats.loggedMinutes)} logged ·{" "}
+                {stats.loggedMinutes > allocated
+                  ? `${formatMinutes(stats.loggedMinutes - allocated)} over`
+                  : `${formatMinutes(allocated - stats.loggedMinutes)} left`}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-xs font-medium text-destructive">
+              Planned hours not entered · {formatMinutes(stats.loggedMinutes)} logged
+              {project.brandPlannedHours !== null && project.brandPlannedHours !== undefined ? ` · brand: ${project.brandPlannedHours} h per month` : ""}
+            </p>
+          )}
+          {(stats.taskEstimateMinutes ?? 0) > 0 && (
+            <p className={cn("mt-0.5 text-xs", allocated && (stats.taskEstimateMinutes ?? 0) > allocated ? "text-destructive" : "text-muted-foreground")}>
+              Task estimates: {formatMinutes(stats.taskEstimateMinutes)} on {stats.tasksWithEstimate} {stats.tasksWithEstimate === 1 ? "task" : "tasks"}
+            </p>
+          )}
+        </div>
         <StatCard
           label="Tasks"
           value={counts.total}
@@ -131,101 +175,26 @@ export function ProjectOverview({ detail }: { detail: ProjectDetailResponse }) {
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Panel
-          title="Hours"
-          description="Logged time (approved + pending) against the planned hours."
-          className="lg:col-span-1"
-        >
-          <div className="space-y-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="font-heading text-2xl font-semibold tabular-nums">
-                {formatMinutes(stats.loggedMinutes)}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {allocated ? `of ${formatMinutes(allocated)} planned` : "No planned hours"}
-              </p>
-            </div>
-            {allocated ? (
-              <>
-                <ProgressBar value={hoursPercent} tone={hoursTone} className="h-2" />
-                <p
-                  className={cn(
-                    "text-xs",
-                    hoursTone === "destructive" ? "text-destructive" : "text-muted-foreground"
-                  )}
-                >
-                  {Math.round(hoursPercent)}% used
-                  {stats.loggedMinutes > allocated
-                    ? ` — ${formatMinutes(stats.loggedMinutes - allocated)} over the planned hours`
-                    : ` — ${formatMinutes(allocated - stats.loggedMinutes)} left`}
-                </p>
-              </>
-            ) : (
-              project.plannedHoursMissing ? (
-                <p className="rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs font-medium text-destructive">
-                  Planned hours are missing. Every project needs them: Nazeer, the traffic managers or leadership enter them with Set planned hours or
-                  Import price builder. Work on the project is not blocked.
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {project.brandPlannedHours !== null && project.brandPlannedHours !== undefined
-                    ? `No planned hours of its own: the reports compare it with the brand's ${project.brandPlannedHours} h per month.`
-                    : "Planned hours are not set for this project."}
-                </p>
-              )
-            )}
-            {(stats.taskEstimateMinutes ?? 0) > 0 && (
-              <p className={cn("text-xs", allocated && (stats.taskEstimateMinutes ?? 0) > allocated ? "text-destructive" : "text-muted-foreground")}>
-                Task estimates so far: {formatMinutes(stats.taskEstimateMinutes)} on {stats.tasksWithEstimate} {stats.tasksWithEstimate === 1 ? "task" : "tasks"}
-                {allocated
-                  ? (stats.taskEstimateMinutes ?? 0) > allocated
-                    ? ` — ${formatMinutes((stats.taskEstimateMinutes ?? 0) - allocated)} above the planned hours`
-                    : ` — ${formatMinutes(allocated - (stats.taskEstimateMinutes ?? 0))} of the planned hours not on tasks yet`
-                  : ""}
-              </p>
-            )}
-            <p className="text-[11px] text-muted-foreground">
-              {project.priceBuilder
-                ? `Planned hours come from this project's price builder: "${project.priceBuilder.fileName}" (${project.priceBuilder.totalHours} h agreed), read on ${new Date(project.priceBuilder.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`
-                : "Planned hours come from the price builder (the brand's hours per month when the project was created, or this project's own workbook)."}
-            </p>
-            {permissions.canSetPlannedHours && (
-              <div className="flex flex-wrap items-start gap-1">
-                <PlannedHoursEditor projectId={project._id} hours={project.hoursAllocated ?? null} />
-                <ProjectPriceBuilder projectId={project._id} />
-              </div>
-            )}
-            {permissions.canViewRates && (
-              <div className="flex items-center justify-between border-t pt-3 text-sm">
-                <span className="text-muted-foreground">Members</span>
-                <span className="font-medium tabular-nums">{stats.memberCount}</span>
-              </div>
-            )}
-          </div>
-        </Panel>
-
-        <Panel title="Tasks by status" className="lg:col-span-2">
-          {counts.total === 0 ? (
-            <p className="flex h-48 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-              No tasks yet — the chart fills in as work is added.
-            </p>
-          ) : (
-            <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full">
-              <BarChart data={chartData} margin={{ left: -16, right: 8, top: 8 }}>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
-                <ChartTooltip
-                  cursor={false}
-                  content={<ChartTooltipContent hideLabel nameKey="status" />}
-                />
-                <Bar dataKey="count" radius={6} />
-              </BarChart>
-            </ChartContainer>
-          )}
-        </Panel>
-      </div>
+      <Panel title="Tasks by status">
+        {counts.total === 0 ? (
+          <p className="flex h-48 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
+            No tasks yet — the chart fills in as work is added.
+          </p>
+        ) : (
+          <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full">
+            <BarChart data={chartData} margin={{ left: -16, right: 8, top: 8 }}>
+              <CartesianGrid vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
+              <ChartTooltip
+                cursor={false}
+                content={<ChartTooltipContent hideLabel nameKey="status" />}
+              />
+              <Bar dataKey="count" radius={6} />
+            </BarChart>
+          </ChartContainer>
+        )}
+      </Panel>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PlannedHoursMissingBadge, ReadinessBadge } from "@/components/projects/readiness-badge";
 import { Link, useNavigate } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ import {
   LuChevronDown,
   LuCopy,
   LuEllipsis,
+  LuFileSpreadsheet,
   LuInfo,
   LuLoaderCircle,
   LuPencil,
@@ -27,6 +28,7 @@ import {
 
 import { FieldError, SwitchRow } from "@/components/projects/project-fields";
 import { ProjectFormDialog } from "@/components/projects/project-form-dialog";
+import { ProjectPriceBuilder } from "@/components/projects/project-price-builder";
 import {
   LegacyNameBadge,
   ProgressRing,
@@ -92,6 +94,9 @@ export function ProjectHeader({
   permissions: ProjectPermissions;
 }) {
   const [dialog, setDialog] = useState<DialogKind>(null);
+  // "Import price builder" sits in the … menu; what it reads shows under the header.
+  const openPriceBuilder = useRef<(() => void) | null>(null);
+  const canPriceBuilder = Boolean(permissions.canSetPlannedHours) && !project.archivedAt;
   const statuses = useProjectStatuses();
   const changeStatus = useChangeProjectStatus();
   const togglePin = useTogglePin();
@@ -117,6 +122,7 @@ export function ProjectHeader({
   const close = () => setDialog(null);
 
   const hasMenu =
+    canPriceBuilder ||
     permissions.canDuplicate ||
     permissions.canArchive ||
     permissions.canRestore ||
@@ -313,6 +319,12 @@ export function ProjectHeader({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-48">
                 <DropdownMenuGroup>
+                  {canPriceBuilder && (
+                    <DropdownMenuItem onClick={() => window.setTimeout(() => openPriceBuilder.current?.(), 0)}>
+                      <LuFileSpreadsheet aria-hidden />
+                      Import price builder
+                    </DropdownMenuItem>
+                  )}
                   {permissions.canDuplicate && (
                     <DropdownMenuItem onClick={() => setDialog("duplicate")}>
                       <LuCopy aria-hidden />
@@ -346,6 +358,8 @@ export function ProjectHeader({
           )}
         </div>
       </header>
+
+      {canPriceBuilder && <ProjectPriceBuilder projectId={project._id} openRef={openPriceBuilder} />}
 
       {archived && (
         <Alert>

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { LuFileSpreadsheet } from "react-icons/lu";
 
 import { Button } from "@/components/ui/button";
@@ -14,16 +14,17 @@ const hoursText = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} h`;
  * and item, then its hours are saved as the project's planned hours. Nazeer, the traffic
  * managers and leadership.
  */
-export function ProjectPriceBuilder({ projectId }: { projectId: string }) {
+export function ProjectPriceBuilder({ projectId, openRef }: { projectId: string; /** Opened from elsewhere (the project's … menu): no button of its own. */ openRef?: RefObject<(() => void) | null> }) {
   const importer = useProjectPriceBuilderImport(projectId);
   const picker = useRef<HTMLInputElement>(null);
+  if (openRef) openRef.current = () => picker.current?.click();
   const [read, setRead] = useState<{ file: File; data: PriceBuilderRead; hours: string } | null>(null);
   const hours = read ? Number(read.hours) : 0;
   const invalid = !read || read.hours.trim() === "" || !Number.isFinite(hours) || hours < 0 || hours > 1_000_000;
 
   return (
     <>
-      {!read && (
+      {!read && !openRef && (
         <Button type="button" variant="ghost" size="sm" disabled={importer.isPending} onClick={() => picker.current?.click()}>
           <LuFileSpreadsheet aria-hidden /> {importer.isPending ? "Reading…" : "Import price builder"}
         </Button>
