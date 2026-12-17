@@ -41,8 +41,13 @@ router.patch("/timesheets/performance/settings", requireAuth, requireLeadership,
 router.get("/timesheets", ...guard, timesheetReport);
 router.get("/timesheets/export", ...guard, timesheetExport);
 router.get("/scope-creep", requireAuth, requireLeadership, scopeCreepReport);
-// Planned vs actual hours per project and per person: leadership.
-router.get("/hours-usage", requireAuth, requireLeadership, hoursUsageReport);
+// Planned vs actual hours per project and per person: leadership and admins.
+router.get(
+  "/hours-usage",
+  requireAuth,
+  (req, res, next) => (req.user?.role === "admin" ? next() : void requireLeadership(req, res, next)),
+  hoursUsageReport
+);
 // Project readiness score (planned at the start of the month / pitch): leadership.
 router.get("/project-readiness", requireAuth, requireLeadership, projectReadinessReport);
 

@@ -4901,6 +4901,9 @@ export interface HoursUsageReport {
     noPlanMinutes: number;
     /** Hours over × the average rate of the time logged; null = no rates entered. */
     excessCost: number | null;
+    /** The planned hours at the agreed rates / the time logged at each person's rate. */
+    plannedCost?: number | null;
+    actualCost?: number | null;
     people: number;
     peopleWithRate: number;
   };
@@ -4917,6 +4920,8 @@ export interface HoursUsageReport {
     overMinutes: number;
     taskEstimateMinutes: number;
     cost: number | null;
+    /** Planned hours × the average rate agreed in the price builder; null = no agreed rate. */
+    plannedCost?: number | null;
     excessCost: number | null;
     scope: Array<{ label: string; tasks: number; estimateMinutes: number; minutes: number }>;
     people: Array<{ id: string; name: string; minutes: number; cost: number | null; rate?: number | null; rateSource?: "own" | "agreed" | null }>;

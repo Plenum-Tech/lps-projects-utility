@@ -12,7 +12,7 @@ import { User } from "../models/User.js";
 import { parseRange } from "./timeReports.js";
 
 // ---------------------------------------------------------------------------
-// Planned vs actual hours report (leadership): per project, the planned hours against the
+// Planned vs actual hours report (leadership and admins): per project, the planned hours against the
 // time logged in the period, by deliverable type and by person, and per person where their
 // time went. See lib/hoursUsage.ts for the planned figure and the cost.
 //
@@ -42,6 +42,11 @@ interface TaskDoc {
   titleParts?: { unit?: string | null; items?: Array<{ unit: string }> | null } | null;
 }
 
+const sumOrNull = (list: Array<number | null>): number | null => {
+  const known = list.filter((n): n is number => n !== null);
+  return known.length ? Math.round(known.reduce((n, c) => n + c, 0) * 100) / 100 : null;
+};
+
 const NO_TYPE = "No deliverable type";
 const NO_TASK = "Not on a task";
 const OTHER_WORK = "Other work";
@@ -54,7 +59,7 @@ function scopeLabel(task: TaskDoc): string {
   return distinct.length ? distinct.join(" + ") : NO_TYPE;
 }
 
-/** GET /api/reports/hours-usage?from&to — leadership only. */
+/** GET /api/reports/hours-usage?from&to — leadership and admins. */
 export async function hoursUsageReport(req: Request, res: Response): Promise<void> {
   const range = parseRange(req);
   if ("error" in range) {
@@ -115,7 +120,10 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
       const plan = planned(p);
       const overMinutes = plan.minutes === null ? 0 : Math.max(0, actualMinutes - plan.minutes);
       const brandId = projectBrandId(p);
-      const { cost, excessCost } = costOf(mine, overMinutes, p.priceBuilder?.blendedRate ?? (brandId ? brandOf.get(brandId)?.priceBuilder?.blendedRate : null));
+      const agreedRate = p.priceBuilder?.blendedRate ?? (brandId ? brandOf.get(brandId)?.priceBuilder?.blendedRate : null) ?? null;
+      const { cost, excessCost } = costOf(mine, overMinutes, agreedRate);
+      // The planned hours in money: × the average rate agreed in the price builder (the project's, else the brand's).
+      const plannedCost = plan.minutes !== null && agreedRate && agreedRate > 0 ? Math.round(((plan.minutes * agreedRate) / 60) * 100) / 100 : null;
 
       // By deliverable type: the task estimates against the time logged.
       const scope = new Map<string, { label: string; tasks: number; estimateMinutes: number; minutes: number }>();
@@ -154,6 +162,7 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         overMinutes,
         taskEstimateMinutes: (tasksByProject.get(id) ?? []).reduce((n, t) => n + (t.estimateMinutes ?? 0), 0),
         cost,
+        plannedCost,
         excessCost,
         scope: [...scope.values()].filter((s) => s.minutes > 0 || s.estimateMinutes > 0).sort((a, b) => b.minutes - a.minutes || a.label.localeCompare(b.label)),
         people: [...people.values()]
@@ -222,6 +231,10 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
       projectsOver: over.length,
       projectsNoPlan: projects.length - withPlan.length,
       noPlanMinutes: projects.filter((p) => p.plannedMinutes === null).reduce((n, p) => n + p.actualMinutes, 0),
+      /** Money: the planned hours at the agreed rates, and the time logged at each person's rate (null = no rates). */
+      plannedCost: sumOrNull(projects.map((p) => p.plannedCost)),
+      // Like for like: the cost of the time on the projects that have a planned cost.
+      actualCost: sumOrNull(projects.filter((p) => p.plannedCost !== null).map((p) => p.cost)),
       excessCost: excess.length ? Math.round(excess.reduce((n, c) => n + c, 0) * 100) / 100 : null,
       /** People who logged time in the period, and how many of them have a rate per hour. */
       people: loggedUsers.size,

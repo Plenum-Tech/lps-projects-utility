@@ -14,10 +14,10 @@ export function meta({}: Route.MetaArgs) {
 export default function HoursUsageRoute() {
   const { data: user } = useCurrentUser();
   if (!user) return null;
-  if (!user.leadership) {
+  if (!user.leadership && user.role !== "admin") {
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-        <EmptyState icon={LuLock} title="Planned vs actual hours is for leadership" description="Ask leadership if you need this report." />
+        <EmptyState icon={LuLock} title="Planned vs actual hours is for leadership and admins" description="Ask leadership if you need this report." />
       </div>
     );
   }

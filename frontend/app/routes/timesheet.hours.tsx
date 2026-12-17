@@ -13,8 +13,8 @@ export function meta({}: Route.MetaArgs) {
 export default function TimesheetHoursRoute() {
   const { data: user } = useCurrentUser();
   if (!user) return null;
-  if (!user.leadership) {
-    return <AccessDenied title="Leadership only" description="Planned vs actual hours is available to leadership." />;
+  if (!user.leadership && user.role !== "admin") {
+    return <AccessDenied title="Leadership and admins only" description="Planned vs actual hours is available to leadership and admins." />;
   }
   return <HoursUsageReport nav={<TimeNav current="/timesheet/hours" />} />;
 }

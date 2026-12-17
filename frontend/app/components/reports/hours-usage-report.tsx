@@ -202,7 +202,7 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
             <Tile
               label="Planned vs actual"
               value={`${formatMinutes(data.totals.actualMinutes)} / ${formatMinutes(data.totals.plannedMinutes)}`}
-              note={`${data.totals.projects - data.totals.projectsNoPlan} projects with planned hours`}
+              note={`${data.totals.projects - data.totals.projectsNoPlan} projects with planned hours · money: ${data.totals.actualCost == null ? "—" : money(data.totals.actualCost)} spent / ${data.totals.plannedCost == null ? "—" : money(data.totals.plannedCost)} planned`}
             />
             <Tile
               label="Projects over plan"
@@ -268,7 +268,7 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
               <EmptyState icon={LuHourglass} title="No projects to show" description="No time was logged between these dates, or no project matches the filter." />
             ) : (
               <div className="overflow-x-auto rounded-xl border bg-card">
-                <table className="w-full min-w-[900px] text-sm">
+                <table className="w-full min-w-[1080px] text-sm">
                   <thead>
                     <tr className="border-b bg-muted/40">
                       <th className={th}>Project</th>
@@ -278,7 +278,15 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
                       </th>
                       <th className={cn(th, "text-right")}>Actual</th>
                       <th className={th}>Used</th>
-                      <th className={cn(th, "text-right")}>Cost of hours over</th>
+                      <th className={cn(th, "text-right")} title="Planned hours × the average rate per hour agreed in the price builder (of the project, else of the brand)">
+                        Planned cost
+                      </th>
+                      <th className={cn(th, "text-right")} title="The time logged × the rate per hour of each person (their own, else the agreed average rate)">
+                        Actual cost
+                      </th>
+                      <th className={cn(th, "text-right")} title="Cost of the hours over the plan: hours over × the average rate of the time logged">
+                        Cost over
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -314,13 +322,17 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
                             <td className={td}>
                               <UsageBar planned={p.plannedMinutes} actual={p.actualMinutes} />
                             </td>
+                            <td className={num}>{p.plannedCost == null ? <span className="text-muted-foreground">—</span> : money(p.plannedCost)}</td>
+                            <td className={cn(num, p.plannedCost != null && p.cost !== null && p.cost > p.plannedCost && "font-medium text-destructive")}>
+                              {p.cost === null ? <span className="text-muted-foreground">{p.actualMinutes > 0 ? "no rates" : "—"}</span> : money(p.cost)}
+                            </td>
                             <td className={num}>
                               {p.overMinutes === 0 ? "—" : p.excessCost === null ? <span className="text-muted-foreground">no rates</span> : <span className="font-medium text-destructive">{money(p.excessCost)}</span>}
                             </td>
                           </tr>
                           {isOpen && (
                             <tr className="border-b last:border-0">
-                              <td colSpan={6} className="p-0">
+                              <td colSpan={8} className="p-0">
                                 <ProjectDetail project={p} />
                                 <p className="bg-muted/30 px-4 pb-3 text-xs">
                                   <Link to={`/projects/${p.id}`} className="font-medium text-primary hover:underline">

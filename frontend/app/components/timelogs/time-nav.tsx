@@ -11,7 +11,7 @@ const LINKS = [
   // Leadership: estimate vs actual, rework time.
   { to: "/timesheet/performance", label: "Performance", icon: LuGauge, leadership: true },
   // Leadership: planned vs actual hours per project and person (also under Reports).
-  { to: "/timesheet/hours", label: "Planned vs actual", icon: LuHourglass, leadership: true },
+  { to: "/timesheet/hours", label: "Planned vs actual", icon: LuHourglass, leadership: true, admin: true },
 ] as const;
 
 /** Tab-styled switch between the weekly timesheet and the time-log list. */
@@ -19,7 +19,7 @@ export function TimeNav({ current }: { current: "/timesheet" | "/timelogs" | "/t
   const { data: user } = useCurrentUser();
   return (
     <nav aria-label="Time tracking views" className={cn(tabsListVariants(), "h-8")}>
-      {LINKS.filter((link) => !("leadership" in link) || user?.leadership).map(({ to, label, icon: Icon }) => {
+      {LINKS.filter((link) => !("leadership" in link) || user?.leadership || ("admin" in link && user?.role === "admin")).map(({ to, label, icon: Icon }) => {
         const active = to === current;
         return (
           <Link

@@ -91,6 +91,8 @@ interface NavItem {
   timeReport?: boolean;
   /** Shown only to leadership (the project approvers). */
   leadership?: boolean;
+  /** With `leadership`: admins see it as well. */
+  admin?: boolean;
 }
 
 interface ResolvedNavItem extends Omit<NavItem, "to"> {
@@ -201,7 +203,7 @@ const NAV_GROUPS: NavGroup[] = [
       { title: "Delivery Pulse", to: "/reports/delivery", icon: Activity },
       { title: "Task Report", to: "/reports/tasks", icon: ListChecks },
       { title: "Time Log Report", to: "/reports/time", icon: BarChart3, timeReport: true },
-      { title: "Planned vs Actual Hours", to: "/reports/hours", icon: Hourglass, leadership: true },
+      { title: "Planned vs Actual Hours", to: "/reports/hours", icon: Hourglass, leadership: true, admin: true },
       { title: "Scope Creep", to: "/reports/scope-creep", icon: Target, leadership: true },
       { title: "Project Readiness", to: "/reports/project-readiness", icon: Gauge, leadership: true },
       { title: "Insights", to: "/insights", icon: Lightbulb, leadership: true },
@@ -233,7 +235,7 @@ const GUEST_GROUPS: ResolvedNavGroup[] = [
 function resolveGroups(
   role: Role,
   approver: { isApprover: boolean; pending: number },
-  access: { timeReport: boolean; leadership: boolean },
+  access: { timeReport: boolean; leadership: boolean; admin?: boolean },
 ): ResolvedNavGroup[] {
   return NAV_GROUPS.map((group, index) => ({
     key: group.label ?? `block-${index}`,
@@ -244,7 +246,7 @@ function resolveGroups(
       .filter((item) => !item.feature || FEATURES[item.feature])
       .filter((item) => !item.approvers || approver.isApprover)
       .filter((item) => !item.timeReport || access.timeReport)
-      .filter((item) => !item.leadership || access.leadership)
+      .filter((item) => !item.leadership || access.leadership || (item.admin && access.admin))
       .map((item) => ({
         ...item,
         to: typeof item.to === "string" ? item.to : (item.to[role] ?? ""),
@@ -295,7 +297,7 @@ export function AppSidebar() {
         (approvals.data?.changes?.pending.length ?? 0) +
         (overScope.data?.length ?? 0),
     },
-    { timeReport: user.access?.timeReport ?? user.role !== "employee", leadership: Boolean(user.leadership) },
+    { timeReport: user.access?.timeReport ?? user.role !== "employee", leadership: Boolean(user.leadership), admin: user.role === "admin" },
   );
   const location: NavLocation = { pathname, search: new URLSearchParams(search) };
 
