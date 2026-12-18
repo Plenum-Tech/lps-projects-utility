@@ -5,6 +5,7 @@ import { PERIODS } from "@/components/delivery/delivery-format";
 import { FilterSelect } from "@/components/globals/filter-select";
 import { SegmentedControl } from "@/components/globals/segmented-control";
 import { Button } from "@/components/ui/button";
+import { useBrandOverview } from "@/hooks/use-brand-dashboard";
 import { useBrands } from "@/hooks/use-brands";
 import { useDeliveryTeamOptions } from "@/hooks/use-delivery";
 import { useAssignableUsers } from "@/hooks/use-task-meta";
@@ -44,18 +45,37 @@ export function DeliveryHeader({
 }) {
   const teams = useDeliveryTeamOptions();
   const brands = useBrands();
+  // Active this month (in the month's manpower plan or with a project in it, as on the Brands page)
+  // first, the other brands under them.
+  const month = new Date().toISOString().slice(0, 7);
+  const overview = useBrandOverview(month);
   const people = useAssignableUsers();
 
-  const brandOptions = useMemo(
-    () => [
-      ...(brands.data ?? []).map((brand) => ({
-        value: brand._id,
-        label: brand.active ? brand.name : `${brand.name} (inactive)`,
-      })),
+  const brandOptions = useMemo(() => {
+    const list = brands.data ?? [];
+    const activeIds = overview.data
+      ? new Set(overview.data.brands.filter((b) => b.checks.plan || b.current.length > 0).map((b) => b._id))
+      : null;
+    // The month's figures not there (still loading, no access): one list by name, as before.
+    if (!activeIds) {
+      return [
+        ...list.map((brand) => ({ value: brand._id, label: brand.active ? brand.name : `${brand.name} (inactive)` })),
+        { value: "none", label: "No brand" },
+      ];
+    }
+    const isActive = (brand: (typeof list)[number]) => brand.active && activeIds.has(brand._id);
+    const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+    const option = (brand: (typeof list)[number], group: string) => ({
+      value: brand._id,
+      label: brand.active ? brand.name : `${brand.name} (switched off)`,
+      group,
+    });
+    return [
+      ...list.filter(isActive).map((brand) => option(brand, `Active in ${monthName}`)),
+      ...list.filter((brand) => !isActive(brand)).map((brand) => option(brand, "Inactive")),
       { value: "none", label: "No brand" },
-    ],
-    [brands.data],
-  );
+    ];
+  }, [brands.data, overview.data, month]);
   const personOptions = useMemo(
     () =>
       (people.data ?? []).map((user) => ({
@@ -66,7 +86,7 @@ export function DeliveryHeader({
   );
   // Keep a filter from the URL selectable even before/without its option.
   const withCurrent = (
-    options: { value: string; label: string }[],
+    options: { value: string; label: string; group?: string }[],
     value: string,
     fallback: string,
   ) =>

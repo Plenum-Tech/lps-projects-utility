@@ -12,7 +12,9 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -23,6 +25,8 @@ const ANY = "all";
 interface FilterOption {
   value: string;
   label: string;
+  /** Options with a group are listed under that heading, groups in the order they first appear. */
+  group?: string;
 }
 
 /**
@@ -68,6 +72,7 @@ export function FilterSelect({
   const items: Record<string, string> = { [ANY]: `${label}: Any` };
   for (const option of options) items[option.value] = `${label}: ${option.label}`;
   const current = value === "" || value === "all" ? ANY : value;
+  const groups = [...new Set(options.map((option) => option.group ?? "").filter(Boolean))];
 
   return (
     <Select
@@ -86,11 +91,27 @@ export function FilterSelect({
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ANY}>{anyLabel ?? `Any ${label.toLowerCase()}`}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
+        {groups.length > 0
+          ? groups.map((group) => (
+              <SelectGroup key={group}>
+                <SelectLabel className="font-semibold tracking-wide uppercase">{group}</SelectLabel>
+                {options
+                  .filter((option) => (option.group ?? "") === group)
+                  .map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+              </SelectGroup>
+            ))
+          : null}
+        {options
+          .filter((option) => groups.length === 0 || !option.group)
+          .map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
       </SelectContent>
     </Select>
   );
