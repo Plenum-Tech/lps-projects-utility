@@ -156,6 +156,8 @@ export function ProjectFilter({
       options={options}
       anyLabel="All projects"
       className="max-w-60"
+      searchable
+      searchPlaceholder="Search projects…"
     />
   );
 }

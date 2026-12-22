@@ -135,6 +135,9 @@ export function MeetingsWorkspace({
             value={filters.project}
             onChange={(value) => table.setFilters({ project: value })}
             options={projectOptions}
+            className="max-w-60"
+            searchable
+            searchPlaceholder="Search projects…"
           />
         )}
       </FiltersBar>

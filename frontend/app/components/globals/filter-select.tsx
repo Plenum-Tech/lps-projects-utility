@@ -163,7 +163,7 @@ function SearchableFilterSelect({
           {label}: {active ? selected.label : "Any"}
         </span>
       </ComboboxTrigger>
-      <ComboboxContent className="min-w-60">
+      <ComboboxContent className="w-max max-w-[min(36rem,92vw)] min-w-60">
         <ComboboxInput
           showTrigger={false}
           autoFocus

@@ -606,6 +606,8 @@ export function TaskWorkspace({ project }: { project?: WorkspaceProject } = {}) 
               onChange={(value) => table.setFilters({ project: value, milestone: "" })}
               options={projectFilterOptions}
               className="max-w-56"
+              searchable
+              searchPlaceholder="Search projects…"
             />
           )}
           <FilterSelect

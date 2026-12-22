@@ -7,6 +7,7 @@ import { purgeExpiredImportFiles } from "./imports/jobs.js";
 import { runPitchMissedReminders } from "./pitches.js";
 import { runDueInsightReports } from "./insights/reports.js";
 import { runMonthlyRetainers } from "./retainers.js";
+import { runProjectAutoArchive } from "./projectAutoArchive.js";
 import { runProjectDeadlineReminders, runProjectProgressDeadlineMode } from "./projectJobs.js";
 import { isDbReady, runRecurringTasks, runTaskReminders } from "./taskJobs.js";
 import { runAutoStopTimers, runDailyTimeLogReport, runTimeTrackerReminder } from "./timeJobs.js";
@@ -50,6 +51,8 @@ export const SCHEDULED_JOBS: JobDefinition[] = [
   { name: "project-progress-deadline-mode", schedule: { kind: "daily", at: "00:15" }, run: runProjectProgressDeadlineMode },
   // Monthly retainers: acts on the 1st (Dubai date) — plan copy + the month's retainer projects.
   { name: "monthly-retainers", schedule: { kind: "daily", at: "06:00" }, run: (now) => runMonthlyRetainers(now) },
+  // Projects closed for six months go to the archive (restorable).
+  { name: "project-auto-archive", schedule: { kind: "daily", at: "01:00" }, run: (now) => runProjectAutoArchive(now) },
   { name: "recurring-tasks", schedule: { kind: "daily", at: "00:30" }, run: runRecurringTasks },
   { name: "task-reminders", schedule: { kind: "daily", at: "08:00" }, run: runTaskReminders },
   { name: "project-deadline-reminders", schedule: { kind: "daily", at: "08:00" }, run: runProjectDeadlineReminders },

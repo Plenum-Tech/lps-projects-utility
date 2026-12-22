@@ -192,6 +192,9 @@ export function TimeLogsPage() {
               setTask("");
             }}
             options={projectOptions}
+            className="max-w-60"
+            searchable
+            searchPlaceholder="Search projects…"
           />
           {project && (
             <FilterSelect label="Task" value={task} onChange={setTask} options={taskOptions} />
