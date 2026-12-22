@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { LuChevronDown, LuChevronRight, LuHourglass } from "react-icons/lu";
+import { LuChevronDown, LuChevronRight, LuHourglass, LuSearch } from "react-icons/lu";
 import { Link } from "react-router";
 
 import { EmptyState, PageHeader, QueryError } from "@/components/globals/query-states";
@@ -95,14 +95,14 @@ function ProjectDetail({ project }: { project: ProjectRow }) {
         </p>
       </div>
       <div>
-        <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">By person</p>
+        <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">By role</p>
         {project.people.length === 0 ? (
           <p className="text-sm text-muted-foreground">No time logged in the period.</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">
-                <th className="py-1 text-left text-xs font-medium text-muted-foreground">Person</th>
+                <th className="py-1 text-left text-xs font-medium text-muted-foreground">Role</th>
                 <th className="py-1 text-right text-xs font-medium text-muted-foreground">Spent</th>
                 <th className="py-1 text-right text-xs font-medium text-muted-foreground">Share</th>
                 <th className="py-1 text-right text-xs font-medium text-muted-foreground">Rate / hour</th>
@@ -112,14 +112,17 @@ function ProjectDetail({ project }: { project: ProjectRow }) {
             <tbody>
               {project.people.map((p) => (
                 <tr key={p.id} className="border-b last:border-0">
-                  <td className="py-1">{p.name}</td>
+                  <td className="py-1">
+                    {p.name}
+                    {(p.count ?? 1) > 1 && <span className="ml-1.5 text-xs text-muted-foreground">· {p.count} people</span>}
+                  </td>
                   <td className="py-1 text-right tabular-nums">{formatMinutes(p.minutes)}</td>
                   <td className="py-1 text-right tabular-nums">{project.actualMinutes > 0 ? `${Math.round((p.minutes / project.actualMinutes) * 100)}%` : "—"}</td>
                   <td className="py-1 text-right tabular-nums">
                     {p.rate ? (
                       <>
                         {p.rate}
-                        {p.rateSource === "agreed" && <span className="text-muted-foreground" title="The average rate agreed in the brand's price builder (this person has no rate of their own)"> *</span>}
+                        {p.rateSource === "agreed" && <span className="text-muted-foreground" title="Priced, at least in part, with the average rate agreed in the price builder (someone in this role has no rate of their own)"> *</span>}
                       </>
                     ) : (
                       "—"
@@ -132,7 +135,7 @@ function ProjectDetail({ project }: { project: ProjectRow }) {
           </table>
         )}
         {project.people.some((p) => p.rateSource === "agreed") && (
-          <p className="mt-1.5 text-[11px] text-muted-foreground">* The average rate agreed in the brand&apos;s price builder; the person has no rate per hour of their own yet.</p>
+          <p className="mt-1.5 text-[11px] text-muted-foreground">* Priced, at least in part, with the average rate agreed in the price builder: someone in this role has no rate per hour of their own yet.</p>
         )}
         {project.overMinutes > 0 && project.excessCost !== null && (
           <p className="mt-1.5 text-xs">
@@ -153,6 +156,7 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
   const [to, setTo] = useState(today);
   const [tab, setTab] = useState<"projects" | "people">("projects");
   const [filter, setFilter] = useState<Filter>("all");
+  const [q, setQ] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const report = useHoursUsageReport(from, to);
   const data: Report | undefined = report.data;
@@ -164,9 +168,13 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
       else next.add(id);
       return next;
     });
-  const projects = (data?.projects ?? []).filter((p) =>
-    filter === "all" ? true : filter === "noPlan" ? p.plannedMinutes === null : filter === "over" ? p.overMinutes > 0 : p.plannedMinutes !== null && p.overMinutes === 0
-  );
+  // The search looks at the project, its brand, the people who logged time on it and the roles.
+  const term = q.trim().toLowerCase();
+  const hit = (...texts: Array<string | null | undefined>) => !term || texts.some((t) => (t ?? "").toLowerCase().includes(term));
+  const projects = (data?.projects ?? [])
+    .filter((p) => (filter === "all" ? true : filter === "noPlan" ? p.plannedMinutes === null : filter === "over" ? p.overMinutes > 0 : p.plannedMinutes !== null && p.overMinutes === 0))
+    .filter((p) => hit(p.name, p.brand?.name, ...(p.peopleNames ?? []), ...p.people.map((r) => r.name)));
+  const people = (data?.people ?? []).filter((person) => hit(person.name, ...person.projects.map((p) => p.name)));
   const ratesMissing = data ? data.totals.people - data.totals.peopleWithRate : 0;
 
   return (
@@ -235,9 +243,20 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
                   onClick={() => setTab(key)}
                   className={cn("rounded-md px-3 py-1.5 text-sm font-medium", tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
                 >
-                  {key === "projects" ? `Projects (${data.projects.length})` : `People (${data.people.length})`}
+                  {key === "projects" ? `Projects (${term ? projects.length : data.projects.length})` : `People (${term ? people.length : data.people.length})`}
                 </button>
               ))}
+            </div>
+            <div className="relative ml-auto">
+              <LuSearch aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search project, brand or person…"
+                aria-label="Search project, brand or person"
+                className="h-8 w-64 pl-7"
+              />
             </div>
             {tab === "projects" && (
               <div className="flex flex-wrap gap-1.5 text-xs">
@@ -265,7 +284,7 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
 
           {tab === "projects" ? (
             projects.length === 0 ? (
-              <EmptyState icon={LuHourglass} title="No projects to show" description="No time was logged between these dates, or no project matches the filter." />
+              <EmptyState icon={LuHourglass} title="No projects to show" description="No time was logged between these dates, or no project matches the filter or the search." />
             ) : (
               <div className="overflow-x-auto rounded-xl border bg-card">
                 <table className="w-full min-w-[1080px] text-sm">
@@ -349,8 +368,8 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
                 </table>
               </div>
             )
-          ) : data.people.length === 0 ? (
-            <EmptyState icon={LuHourglass} title="No time logged" description="Nobody logged time between these dates." />
+          ) : people.length === 0 ? (
+            <EmptyState icon={LuHourglass} title={term ? "Nobody matches the search" : "No time logged"} description={term ? "Try another name or project." : "Nobody logged time between these dates."} />
           ) : (
             <div className="overflow-x-auto rounded-xl border bg-card">
               <table className="w-full min-w-[900px] text-sm">
@@ -365,7 +384,7 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.people.map((person) => {
+                  {people.map((person) => {
                     const isOpen = open.has(`u:${person.id}`);
                     const shown = isOpen ? person.projects : person.projects.slice(0, 3);
                     return (

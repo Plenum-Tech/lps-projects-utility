@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   LuBriefcase,
   LuCalendarDays,
@@ -6,6 +6,7 @@ import {
   LuHourglass,
   LuListChecks,
   LuNetwork,
+  LuSearch,
   LuUser,
   LuWallet,
   LuTags,
@@ -14,6 +15,8 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import type { IconType } from "react-icons";
 
 import { FilterSelect } from "@/components/globals/filter-select";
+import { Input } from "@/components/ui/input";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   EmptyState,
   PageHeader,
@@ -115,6 +118,7 @@ function defaultFilters(): TimeReportParams {
     project: "",
     department: "",
     status: "",
+    search: "",
   };
 }
 
@@ -124,6 +128,12 @@ const MAX_CHART_ROWS = 20;
 export function TimeReport({ role }: { role: Role }) {
   const initial = useMemo(defaultFilters, []);
   const [filters, setFilters] = useState<TimeReportParams>(initial);
+  // The search box: typed text goes into the filters a moment after typing stops.
+  const [searchText, setSearchText] = useState("");
+  const searchValue = useDebouncedValue(searchText.trim(), 350);
+  useEffect(() => {
+    setFilters((prev) => (prev.search === searchValue ? prev : { ...prev, search: searchValue }));
+  }, [searchValue]);
   const isBreakdown = filters.groupBy === "breakdown";
   // The summary (grouped by employee in breakdown mode) drives the stat cards.
   const report = useTimeReport(
@@ -178,9 +188,10 @@ export function TimeReport({ role }: { role: Role }) {
       />
 
       <ReportFilterBar
-        onReset={() =>
-          setFilters((prev) => ({ ...defaultFilters(), groupBy: prev.groupBy }))
-        }
+        onReset={() => {
+          setSearchText("");
+          setFilters((prev) => ({ ...defaultFilters(), groupBy: prev.groupBy }));
+        }}
         canReset={dirty}
       >
         <DateRangeInputs
@@ -221,6 +232,17 @@ export function TimeReport({ role }: { role: Role }) {
           }))}
           anyLabel="Pending + approved"
         />
+        <div className="relative">
+          <LuSearch aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search project, employee or brand…"
+            aria-label="Search project, employee or brand"
+            className="h-8 w-64 pl-7"
+          />
+        </div>
       </ReportFilterBar>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

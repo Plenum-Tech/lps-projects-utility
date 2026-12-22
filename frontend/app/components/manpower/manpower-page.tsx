@@ -30,7 +30,7 @@ import type { ManpowerPlanResponse, ManpowerRowInput, ManpowerSection } from "@/
 import { ManpowerImportDialog } from "./import-dialog";
 import { InlineCellEditor, RowDialog, type CellValue } from "./plan-editors";
 import { PeopleView } from "./people-view";
-import { PlanEmailBanner, PlanSendBanner } from "./plan-send-banner";
+import { PlanSendBanner } from "./plan-send-banner";
 import { PlanTable, type TableRow } from "./plan-table";
 import { UnlinkedProjects } from "./unlinked-projects";
 
@@ -366,7 +366,7 @@ export function ManpowerPage() {
     <div className="mx-auto w-full max-w-[110rem] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <PageHeader
         title="Manpower plan"
-        description="Who is allocated to each brand and project, month by month. Delivery Pulse uses the latest version of each month for on-map / off-map."
+        description="Who is allocated to each brand and project, month by month. Delivery Pulse uses the latest version of each month for the working team change log (on plan / team change)."
         actions={
           !editing && (
             <>
@@ -632,7 +632,6 @@ export function ManpowerPage() {
           </div>
 
           <TabsContent value="plan" className="mt-4 space-y-2">
-            {data && !editing && data.planNotice && <PlanEmailBanner month={month} notice={data.planNotice} />}
             {data && !editing && data.pendingRequest && (
               <PlanSendBanner month={month} request={data.pendingRequest} canSend={canEdit} savesApproved={data.savesApproved} />
             )}

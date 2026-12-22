@@ -48,6 +48,7 @@ const sumOrNull = (list: Array<number | null>): number | null => {
 };
 
 const NO_TYPE = "No deliverable type";
+const NO_ROLE = "No job title";
 const NO_TASK = "Not on a task";
 const OTHER_WORK = "Other work";
 
@@ -76,7 +77,7 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
     Brand.find({})
       .select("name organisation estimatedHours priceBuilder.blendedRate")
       .lean<Array<{ _id: Id; name: string; organisation?: string; estimatedHours?: number | null; priceBuilder?: { blendedRate?: number | null } | null }>>(),
-    User.find({}).select("name hourlyRate").lean<Array<{ _id: Id; name: string; hourlyRate?: number }>>(),
+    User.find({}).select("name hourlyRate designation").lean<Array<{ _id: Id; name: string; hourlyRate?: number; designation?: string }>>(),
   ]);
   // A person's own rate per hour, else the average rate agreed in the brand's price builder.
   const logs = withAgreedRates(rawLogs, agreedRates(brands), agreedRates(allProjects));
@@ -86,6 +87,8 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
     return b ? (b.organisation ? `${b.organisation} › ${b.name}` : b.name) : null;
   };
   const userName = new Map(users.map((u) => [String(u._id), u.name]));
+  // A person's role = their job title (Manage Users); people without one are listed together.
+  const roleOf = new Map(users.map((u) => [String(u._id), (u.designation ?? "").trim() || NO_ROLE]));
 
   const logsByProject = new Map<string, UsageLog[]>();
   for (const l of logs) if (l.project) logsByProject.set(l.project, [...(logsByProject.get(l.project) ?? []), l]);
@@ -138,15 +141,20 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         row(t ? scopeLabel(t) : NO_TASK).minutes += l.minutes;
       }
 
-      const people = new Map<string, { id: string; name: string; minutes: number; cost: number; rated: boolean; agreed: boolean }>();
+      // By role: everyone with the same job title is one line (the report shows roles, not names).
+      const people = new Map<string, { id: string; name: string; minutes: number; ratedMinutes: number; cost: number; rated: boolean; agreed: boolean; users: Set<string> }>();
       for (const l of mine) {
+        const role = roleOf.get(l.user) ?? NO_ROLE;
         const r =
-          people.get(l.user) ?? people.set(l.user, { id: l.user, name: userName.get(l.user) ?? "Unknown", minutes: 0, cost: 0, rated: false, agreed: false }).get(l.user)!;
+          people.get(role) ?? people.set(role, { id: role, name: role, minutes: 0, ratedMinutes: 0, cost: 0, rated: false, agreed: false, users: new Set() }).get(role)!;
         r.minutes += l.minutes;
+        if (l.rated) r.ratedMinutes += l.minutes;
         r.cost += l.cost;
         r.rated = r.rated || l.rated;
         r.agreed = r.agreed || Boolean(l.agreed);
+        r.users.add(l.user);
       }
+      const names = [...new Set(mine.map((l) => userName.get(l.user) ?? ""))].filter(Boolean);
 
       return {
         id,
@@ -172,10 +180,14 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
             name: r.name,
             minutes: r.minutes,
             cost: r.rated ? Math.round(r.cost * 100) / 100 : null,
-            /** AED per hour used for this person here; "agreed" = the brand's price builder average. */
-            rate: r.rated && r.minutes > 0 ? Math.round((r.cost / r.minutes) * 60) : null,
+            /** Average AED per hour of the role's priced time here; "agreed" = (partly) the price builder average. */
+            rate: r.rated && r.ratedMinutes > 0 ? Math.round((r.cost / r.ratedMinutes) * 60) : null,
             rateSource: !r.rated ? null : r.agreed ? ("agreed" as const) : ("own" as const),
+            /** How many people logged time in this role. */
+            count: r.users.size,
           })),
+        /** Who logged time on the project (for the search box). */
+        peopleNames: names,
       };
     })
     .sort((a, b) => b.overMinutes - a.overMinutes || (b.usedPct ?? -1) - (a.usedPct ?? -1) || b.actualMinutes - a.actualMinutes || a.name.localeCompare(b.name));

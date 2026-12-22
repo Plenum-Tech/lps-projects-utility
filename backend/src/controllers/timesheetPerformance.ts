@@ -75,7 +75,7 @@ export async function timesheetPerformance(req: Request, res: Response): Promise
   const iterationFlag = settings.performanceIterationFlag ?? 3;
 
   // People (and the department filter).
-  const users = await User.find({}).select("name department").populate("department", "name").lean<Array<{ _id: Id; name: string; department?: { _id: Id; name: string } | null }>>();
+  const users = await User.find({}).select("name department isGuest").populate("department", "name").lean<Array<{ _id: Id; name: string; isGuest?: boolean; department?: { _id: Id; name: string } | null }>>();
   const userOf = new Map(users.map((u) => [String(u._id), u]));
   const inDepartment = (u: string) => !department || String(userOf.get(u)?.department?._id ?? "") === String(department);
 
@@ -228,6 +228,15 @@ export async function timesheetPerformance(req: Request, res: Response): Promise
     });
     seenTasks.add(taskId);
     people.set(userId, p);
+  }
+  // With a department picked, everyone in it is listed: people with no time in the period show 0
+  // (owner, 22 Dec 2026). Outside guests are not part of the department's people.
+  if (department) {
+    for (const u of users) {
+      const id = String(u._id);
+      if (people.has(id) || u.isGuest || !inDepartment(id)) continue;
+      people.set(id, { id, tasks: 0, estimated: 0, actual: 0, compared: 0, over: 0, reworkMinutes: 0, periodMinutes: 0, noEstimate: 0, families: new Set(), due: 0, onTime: 0, rows: [] });
+    }
   }
   const personRows = [...people.values()]
     .map((p) => ({

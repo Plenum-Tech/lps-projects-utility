@@ -634,7 +634,7 @@ export function TaskWorkspace({ project }: { project?: WorkspaceProject } = {}) 
             label="Due"
             value={filters.overdue === "on" ? "on" : ""}
             onChange={(value) => table.setFilters({ overdue: value === "on" ? "on" : "" })}
-            options={[{ value: "on", label: "Overdue" }]}
+            options={[{ value: "on", label: "Overdue (all members)" }]}
           />
         </FiltersBar>
 

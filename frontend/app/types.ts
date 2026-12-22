@@ -4924,7 +4924,9 @@ export interface HoursUsageReport {
     plannedCost?: number | null;
     excessCost: number | null;
     scope: Array<{ label: string; tasks: number; estimateMinutes: number; minutes: number }>;
-    people: Array<{ id: string; name: string; minutes: number; cost: number | null; rate?: number | null; rateSource?: "own" | "agreed" | null }>;
+    /** One line per role (job title) since 22 Dec 2026: `name` is the role, `count` the people in it. */
+    people: Array<{ id: string; name: string; minutes: number; cost: number | null; rate?: number | null; rateSource?: "own" | "agreed" | null; count?: number }>;
+    peopleNames?: string[];
   }>;
   people: Array<{
     id: string;

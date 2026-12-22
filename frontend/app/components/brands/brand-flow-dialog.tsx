@@ -71,6 +71,8 @@ export function BrandFlowDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const [tried, setTried] = useState(0);
   // Step 1
   const [isPitch, setIsPitch] = useState(true);
+  // A brand (not a pitch) needs its estimated hours per month.
+  const [hours, setHours] = useState("");
   const [name, setName] = useState("");
   const [organisation, setOrganisation] = useState("");
   const [revenue, setRevenue] = useState("");
@@ -132,6 +134,7 @@ export function BrandFlowDialog({ open, onOpenChange }: { open: boolean; onOpenC
     : [];
   const nameError = !name.trim() ? "Enter the brand name" : name.includes("_") ? "Brand names can't contain “_”" : sameBrand ? `“${sameBrand.name}” already exists` : null;
   const revenueError = isPitch && !tbc && !(Number(revenue) > 0) ? "Enter the potential revenue, or tick TBC" : null;
+  const hoursError = !isPitch && !(Number(hours) > 0 && Number(hours) <= 1_000_000) ? "Enter the estimated hours per month (more than 0)" : null;
 
   function matchLead(text: string): string[] {
     const list = people.data ?? [];
@@ -315,13 +318,14 @@ export function BrandFlowDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
   function submit() {
     setTried(3);
-    if (!leads.length || pitchDatesMissing.length || undecided.length) return;
+    if (!leads.length || pitchDatesMissing.length || undecided.length || hoursError) return;
     const data = {
       name: name.trim(),
       organisation: organisation.trim(),
       isPitch,
       revenue: isPitch && !tbc ? Number(revenue) : null,
       revenueTbc: isPitch && tbc,
+      ...(isPitch ? {} : { estimatedHours: Number(hours) }),
       scopeItems: rows.map((r) => ({
         unit: r.unit,
         quantity: r.quantity,
@@ -713,6 +717,16 @@ export function BrandFlowDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Label htmlFor="brand-flow-leads">Lead<span aria-hidden className="ml-0.5 text-destructive">*</span></Label>
               <MultiSelect id="brand-flow-leads" options={peopleOptions} value={leads} onValueChange={(v) => setLeads(v.slice(0, 5))} placeholder="Pick the lead(s)…" max={5} invalid={tried >= 3 && !leads.length} />
               {tried >= 3 && !leads.length && <FieldError>Pick the lead.</FieldError>}
+            </div>
+            {!isPitch && (
+              <div className="space-y-1.5">
+                <Label htmlFor="brand-flow-hours">Estimated hours per month<span aria-hidden className="ml-0.5 text-destructive">*</span></Label>
+                <Input id="brand-flow-hours" type="number" min={0} step="0.5" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="e.g. 120" className="max-w-xs" aria-invalid={(tried >= 3 && Boolean(hoursError)) || undefined} />
+                <p className="text-xs text-muted-foreground">The planned hours agreed with the client (price builder). Every new project of the brand starts with this figure; it can be changed later on the brand&apos;s page.</p>
+                {tried >= 3 && hoursError && <FieldError>{hoursError}</FieldError>}
+              </div>
+            )}
+            <div className="space-y-1">
               {leadFound.map((l) =>
                 l.user ? (
                   <p key={l.name} className="text-xs text-emerald-700 dark:text-emerald-400">

@@ -29,6 +29,8 @@ export interface WorkReportFilters {
 export interface TimeReportParams extends WorkReportFilters {
   groupBy: TimeReportGroupBy;
   status: TimeLogStatus | "";
+  /** Text in a project, employee or brand name. */
+  search?: string;
 }
 
 export interface TaskReportParams extends WorkReportFilters {

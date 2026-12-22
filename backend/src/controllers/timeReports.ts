@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import mongoose from "mongoose";
 import { addDays, appDayStart, appToday, zonedParts } from "../lib/appTime.js";
 import { csvHours, toXlsx } from "../lib/csv.js";
-import { parsePagination } from "../lib/pagination.js";
+import { parsePagination, searchRegex } from "../lib/pagination.js";
 import { departmentUserIds, isInvalidObjectId } from "../lib/projectAccess.js";
 import { parseDateOnly } from "../lib/taskAccess.js";
 import { appDateKey, appTimeZone } from "../lib/taskJobs.js";
@@ -141,6 +141,20 @@ async function timeFilter(req: Request): Promise<{ match: Record<string, unknown
   if (scope) and.push({ user: { $in: scope } });
   if (user) and.push({ user });
   if (project) and.push({ project });
+  // ?search=: time of the people, projects and brands whose name contains the text (a brand
+  // brings its projects and the time logged straight on it).
+  const search = searchRegex(req.query.search);
+  if (search) {
+    const [people, brands] = await Promise.all([
+      User.find({ name: search }).select("_id").lean<Array<{ _id: mongoose.Types.ObjectId }>>(),
+      Brand.find({ $or: [{ name: search }, { organisation: search }] }).select("_id").lean<Array<{ _id: mongoose.Types.ObjectId }>>(),
+    ]);
+    const brandIds = brands.map((b) => b._id);
+    const projects = await Project.find({ $or: [{ name: search }, { brand: { $in: brandIds } }, { "naming.brand": { $in: brandIds } }] })
+      .select("_id")
+      .lean<Array<{ _id: mongoose.Types.ObjectId }>>();
+    and.push({ $or: [{ user: { $in: people.map((u) => u._id) } }, { project: { $in: projects.map((p) => p._id) } }, { brand: { $in: brandIds } }] });
+  }
   return { match: { $and: and }, from: range.from, to: range.to };
 }
 

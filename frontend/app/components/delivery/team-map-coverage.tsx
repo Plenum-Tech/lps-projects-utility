@@ -137,7 +137,7 @@ function VersionDetail({ brand, group, onClose }: { brand: string; group: Delive
           <p className="text-xs text-muted-foreground">
             Live for {group.tasks} task{group.tasks === 1 ? "" : "s"} allocated {weekLabel(group.weekStart)} ·{" "}
             <span className={cn((group.offMapInstances ?? 0) > 0 && "font-medium text-critical")}>
-              off-map {offPct(group)}% ({group.offMapInstances ?? 0} of {group.instances} people × tasks)
+              team change {offPct(group)}% ({group.offMapInstances ?? 0} of {group.instances} people × tasks)
             </span>
             {group.lines.length > 0 && ` · plan line${group.lines.length > 1 ? "s" : ""}: ${group.lines.join(", ")}`}
           </p>
@@ -251,7 +251,7 @@ function ByWeek({ row, weeks, picked, onPick }: { row: DeliveryTeamMapRow; weeks
             <span className="block text-[11px] font-normal tracking-normal normal-case">click a plan version for its team and tasks</span>
           </th>
           <th className="px-2 py-1.5 text-right">Tasks</th>
-          <th className="px-2 py-1.5" title="Off-plan people × tasks out of all people × tasks in the week">Off-map %</th>
+          <th className="px-2 py-1.5" title="Off-plan people × tasks out of all people × tasks in the week">Team change %</th>
           <th className="px-2 py-1.5">On plan &amp; working</th>
           <th className="px-2 py-1.5">Off plan but working</th>
           <th className="px-2 py-1.5">Planned but not used</th>
@@ -347,11 +347,11 @@ function ByDay({ row, picked, onPick }: { row: DeliveryTeamMapRow; picked: numbe
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        {new Set(list.map((g) => g.day)).size} days with tasks allocated in the period (days without tasks aren&apos;t listed) · off-map over the period{" "}
+        {new Set(list.map((g) => g.day)).size} days with tasks allocated in the period (days without tasks aren&apos;t listed) · team change over the period{" "}
         <span className="font-medium text-foreground">{row.offMapPct ?? 0}%</span> ({row.offMapInstances ?? 0} of {row.instances ?? 0} people × tasks)
         {average !== null && (
           <>
-            {" "}· average of the daily off-map % <span className="font-medium text-foreground">{average}%</span> ({daily.length} days)
+            {" "}· average of the daily team change % <span className="font-medium text-foreground">{average}%</span> ({daily.length} days)
           </>
         )}
       </p>
@@ -361,7 +361,7 @@ function ByDay({ row, picked, onPick }: { row: DeliveryTeamMapRow; picked: numbe
             <th className="px-2 py-1.5">Day (allocated)</th>
             <th className="px-2 py-1.5">Plan version that day</th>
             <th className="px-2 py-1.5 text-right">Tasks</th>
-            <th className="px-2 py-1.5" title="Off-plan people × tasks out of all people × tasks that day, on that plan version">Off-map %</th>
+            <th className="px-2 py-1.5" title="Off-plan people × tasks out of all people × tasks that day, on that plan version">Team change %</th>
             <th className="px-2 py-1.5">On plan &amp; working</th>
             <th className="px-2 py-1.5">Off plan but working</th>
           </tr>
@@ -487,7 +487,7 @@ export function TeamMapCoverage({ data }: { data: DeliveryTeamMapResponse }) {
         <div className="flex items-center gap-2">
           <Switch id="team-map-offmap" checked={offMapOnly} onCheckedChange={setOffMapOnly} />
           <Label htmlFor="team-map-offmap" className="text-sm">
-            Only brands with off-map tasks
+            Only brands with team changes
           </Label>
         </div>
         <div className="flex items-center gap-1 text-xs" role="group" aria-label="Map source">
@@ -504,7 +504,7 @@ export function TeamMapCoverage({ data }: { data: DeliveryTeamMapResponse }) {
           ))}
         </div>
         <span className="text-xs text-muted-foreground">
-          {rows.length} of {data.rows.length} brands · {data.totals.tasks} tasks · off-map {data.totals.offMapPct ?? 0}% ({data.totals.offMapInstances} of {data.totals.instances} people × tasks) ·{" "}
+          {rows.length} of {data.rows.length} brands · {data.totals.tasks} tasks · team change {data.totals.offMapPct ?? 0}% ({data.totals.offMapInstances} of {data.totals.instances} people × tasks) ·{" "}
           {formatDateOnly(data.range.start)} – {formatDateOnly(data.range.end)}
         </span>
       </div>
@@ -519,7 +519,7 @@ export function TeamMapCoverage({ data }: { data: DeliveryTeamMapResponse }) {
               <tr>
                 <th className="px-3 py-2">Brand</th>
                 <th className="px-3 py-2 text-right">Tasks in period</th>
-                <th className="px-3 py-2" title="Off-plan people × tasks out of all people × tasks in the period">Off-map %</th>
+                <th className="px-3 py-2" title="Off-plan people × tasks out of all people × tasks in the period">Team change %</th>
                 <th className="px-3 py-2">On plan and working it</th>
                 <th className="px-3 py-2">Off plan but working it</th>
                 <th className="px-3 py-2">Planned but unused</th>

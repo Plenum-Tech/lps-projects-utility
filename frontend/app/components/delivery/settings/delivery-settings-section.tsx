@@ -297,7 +297,7 @@ export function DeliverySettingsSection() {
       </Group>
 
       <Group title="Brand team maps">
-        <Field id="ds-start" label="Tracking start date" hint="Team map coverage counts tasks from this date." error={fieldError("teamMapStartDate")}>
+        <Field id="ds-start" label="Tracking start date" hint="The working team change log counts tasks from this date." error={fieldError("teamMapStartDate")}>
           <Input id="ds-start" type="date" className="w-full sm:w-56" value={values.teamMapStartDate} onChange={(event) => set("teamMapStartDate", event.target.value)} aria-describedby="ds-start-message" />
         </Field>
         <div className="space-y-2">

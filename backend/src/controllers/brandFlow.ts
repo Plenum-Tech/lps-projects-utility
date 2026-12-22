@@ -439,6 +439,13 @@ export async function createBrandFlow(req: Request, res: Response): Promise<void
     res.status(400).json({ error: "Upload the agreement (PDF, image, Word or Excel) — typed text alone isn't enough", field: "files" });
     return;
   }
+  // A brand (not a pitch) starts with its estimated hours per month: every project of it takes them as planned hours.
+  const hoursNum = typeof data.estimatedHours === "number" ? data.estimatedHours : Number.NaN;
+  const estimatedHours = !isPitch && Number.isFinite(hoursNum) && hoursNum > 0 && hoursNum <= 1_000_000 ? Math.round(hoursNum * 100) / 100 : null;
+  if (!isPitch && estimatedHours === null) {
+    res.status(400).json({ error: "Enter the brand's estimated hours per month (more than 0)", field: "estimatedHours" });
+    return;
+  }
   const revenueTbc = isPitch && data.revenueTbc === true;
   const revenueNum = Number(data.revenue);
   const revenue = isPitch && !revenueTbc && Number.isFinite(revenueNum) && revenueNum > 0 ? Math.round(revenueNum) : null;
@@ -495,6 +502,7 @@ export async function createBrandFlow(req: Request, res: Response): Promise<void
       isPitch,
       revenue,
       revenueTbc,
+      ...(estimatedHours !== null ? { estimatedHours, estimatedHoursBy: user._id, estimatedHoursAt: new Date() } : {}),
       scopeItems,
       platforms: list(data.platforms, BRAND_LIMITS.maxPlatforms, 40),
       scopeNotes: list(data.notes, BRAND_LIMITS.maxNotes, BRAND_LIMITS.noteMax),

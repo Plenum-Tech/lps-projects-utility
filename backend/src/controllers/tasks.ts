@@ -463,7 +463,19 @@ function listAssigneeId(req: Request): string | null {
 }
 
 /**
- * Marks company-wide (`?assignee=`) rows: `access` "full" when the caller can
+ * The overdue list is public (owner, 22 Dec 2026): with the Overdue filter on, every member sees
+ * every overdue task in the company, like `?assignee=` — rows they could not otherwise see are
+ * view only. Guests keep their own tasks only (guestTaskFilter).
+ */
+function listOverdueOnly(req: Request): boolean {
+  return req.query.due === "overdue" || req.query.overdue === "true";
+}
+
+/** The list is company-wide: `?assignee=` or the Overdue filter. */
+const listCompanyWide = (req: Request): boolean => listAssigneeId(req) !== null || listOverdueOnly(req);
+
+/**
+ * Marks company-wide (`?assignee=`, Overdue) rows: `access` "full" when the caller can
  * view the task (mirrors `canViewTaskAsync` via `extendedVisibilityFilter`),
  * else "read" — the list then hides the row timer / Pin for them, and the
  * Pearity engine link is dropped (see readOnlyTagRef).
@@ -510,7 +522,7 @@ async function buildListFilter(
   }
   const approvals = scope === "approvals";
   const pinnedOnly = req.query.pinned === "true";
-  const byAssignee = listAssigneeId(req) !== null;
+  const byAssignee = listCompanyWide(req);
 
   let project = forProject ?? null;
   const rawProject = req.query.project;
@@ -1828,7 +1840,7 @@ async function respondTasks(req: Request, res: Response, project?: IProject): Pr
   }
 
   if (req.query.view !== "board") {
-    await respondWithList(req, res, and, { markAccess: listAssigneeId(req) !== null });
+    await respondWithList(req, res, and, { markAccess: listCompanyWide(req) });
     return;
   }
 
@@ -1845,7 +1857,7 @@ async function respondTasks(req: Request, res: Response, project?: IProject): Pr
 
   // One serialization pass (3 count aggregations) for the whole board, not one per column.
   const serialized = await serializeTasks(results.flatMap((r) => r.tasks), req.user);
-  if (listAssigneeId(req) !== null) await markRowAccess(req.user!, serialized);
+  if (listCompanyWide(req)) await markRowAccess(req.user!, serialized);
   const columns: Record<string, unknown[]> = {};
   const totals: Record<string, number> = {};
   let offset = 0;

@@ -181,7 +181,14 @@ function PeopleTable({ data }: { data: TimesheetPerformance }) {
                     )}
                   </td>
                 </tr>
-                {isOpen && (
+                {isOpen && p.taskRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                      {p.user.name} logged no time on a task in this period.
+                    </td>
+                  </tr>
+                )}
+                {isOpen && p.taskRows.length > 0 && (
                   <tr>
                     <td colSpan={6} className="bg-muted/20 px-4 py-3">
                       <p className="mb-2 text-xs font-medium">

@@ -133,7 +133,7 @@ export function ProjectTeamFields({
           </Label>
           <OptionSelect id="project-plan-row" value={chosen || AUTO_ROW} onChange={onPlanRowChange} options={rowOptions} />
           <p className="text-xs text-muted-foreground">
-            Links this project to its brand line in the plan (used by Delivery Pulse on-map / off-map).
+            Links this project to its brand line in the plan (used by the working team change log in Delivery Pulse).
           </p>
           {!row && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
