@@ -40,7 +40,7 @@ export function InlineCellEditor({
 }: {
   /** A one-person role (Program / Creative / Production Lead). */
   single?: boolean;
-  /** Only people whose job title matches this plan role. */
+  /** People whose job title matches this plan role are listed first. */
   fitsRole?: string;
   label: string;
   cell: Cell | undefined;

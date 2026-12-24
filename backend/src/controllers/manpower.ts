@@ -13,7 +13,7 @@ import { scopeTotals, type ScopeItem } from "../lib/scopeUnits.js";
 import { updateProjectCore } from "./projects.js";
 import type { IUser } from "../models/User.js";
 import { projectMonth } from "../lib/projectExpiry.js";
-import { MANPOWER_LIMITS, MANPOWER_ROLE_KEYS, MANPOWER_ROLES, SINGLE_PERSON_ROLES, roleTitleProblem, singleRoleProblem } from "../lib/manpowerRoles.js";
+import { MANPOWER_LIMITS, MANPOWER_ROLE_KEYS, MANPOWER_ROLES, SINGLE_PERSON_ROLES, roleTitleWarnings, singleRoleProblem } from "../lib/manpowerRoles.js";
 import { isInvalidObjectId, param } from "../lib/projectAccess.js";
 import { Brand } from "../models/Brand.js";
 import { Leave } from "../models/Leave.js";
@@ -613,21 +613,18 @@ export async function savePlan(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: tooMany });
     return;
   }
-  // A changed cell may only take someone whose job title matches that role. Carry-over copies stay as they were.
+  // A changed cell with someone whose job title is not that role: saved, with a warning. Not for carry-over copies.
+  let titleWarnings: string[] = [];
   if (source !== "copy") {
     const ids = [...new Set(rows.flatMap((r) => r.cells.flatMap((c) => c.users.map(String))))];
     const people = ids.length ? await User.find({ _id: { $in: ids } }).select("name designation").lean<Array<{ _id: mongoose.Types.ObjectId; name: string; designation?: string }>>() : [];
     const byId = new Map(people.map((u) => [String(u._id), u]));
-    const mismatch = roleTitleProblem(
+    titleWarnings = roleTitleWarnings(
       before,
       rows,
       (id) => byId.get(id)?.designation ?? "",
       (id) => byId.get(id)?.name ?? "Someone"
     );
-    if (mismatch) {
-      res.status(400).json({ error: mismatch });
-      return;
-    }
   }
   try {
     const saved = await writePlanVersion({
@@ -645,7 +642,7 @@ export async function savePlan(req: Request, res: Response): Promise<void> {
       // changes only when a version is approved.
       requireApproval: (req.body as { forApproval?: unknown })?.forApproval === true,
     });
-    res.status(201).json({ month, version: saved.version, ...(saved.pendingApproval ? { pendingApproval: saved.pendingApproval } : {}) });
+    res.status(201).json({ month, version: saved.version, ...(saved.pendingApproval ? { pendingApproval: saved.pendingApproval } : {}), ...(titleWarnings.length ? { warnings: titleWarnings } : {}) });
   } catch (err) {
     if ((err as { code?: number }).code === 11000) {
       res.status(409).json({ error: "Someone saved this month at the same moment. Reload and try again." });

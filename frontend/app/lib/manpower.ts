@@ -26,7 +26,7 @@ export const MANPOWER_ROLE_FALLBACK = [
 export const SINGLE_PERSON_ROLES: readonly string[] = ["programLead", "creativeLead", "producer"];
 export const isSingleRole = (role: string) => SINGLE_PERSON_ROLES.includes(role);
 
-/** Same job-title check as the server: a blank title matches no plan role. */
+/** Same job-title check as the server (a warning, never a block): a blank title matches no plan role. */
 const ROLE_TITLE: Record<string, RegExp[]> = {
   programLead: [/program\s*lead/i],
   pm: [/\b(?:spm|pm)\b/i, /project\s+manager/i, /program\s+manager/i],

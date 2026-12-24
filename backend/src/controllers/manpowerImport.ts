@@ -469,19 +469,6 @@ export async function importPlan(req: Request, res: Response): Promise<void> {
     fail(res, 422, `${tooMany} Correct the sheet and import it again.`);
     return;
   }
-  const ids = [...new Set(built.rows.flatMap((r) => r.cells.flatMap((c) => c.users.map(String))))];
-  const titled = ids.length ? await User.find({ _id: { $in: ids } }).select("name designation").lean<Array<{ _id: { toString(): string }; name: string; designation?: string }>>() : [];
-  const titleById = new Map(titled.map((u) => [String(u._id), u]));
-  const mismatch = roleTitleProblem(
-    built.baseRows,
-    built.rows,
-    (id) => titleById.get(id)?.designation ?? "",
-    (id) => titleById.get(id)?.name ?? "Someone"
-  );
-  if (mismatch) {
-    fail(res, 422, `${mismatch} Correct the sheet and import it again.`);
-    return;
-  }
   const extra = text(body.note);
   const fileName = (req.file!.originalname ?? "workbook.xlsx").replace(/[\r\n]+/g, " ").slice(0, 120);
   const note = `Imported from ${fileName} · ${built.sheet}${extra ? ` — ${extra}` : ""}`.slice(0, MANPOWER_LIMITS.versionNoteMax);

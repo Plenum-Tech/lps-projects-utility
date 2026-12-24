@@ -146,6 +146,8 @@ export interface CellOption {
   name: string;
   /** Brands the person is on this month. */
   brands: number;
+  /** Manpower plan: the person's job title when it is not the cell's role (shown, never blocking). */
+  otherTitle?: string;
 }
 
 export function cellTone(people: string[], need: boolean, brandsOf: (id: string) => number, max: number): CellTone {
@@ -270,7 +272,7 @@ export function PersonPicker({
   showBrands?: boolean;
   /** One person only: picking someone replaces the person there (several people already there stay until one is picked). */
   single?: boolean;
-  /** Manpower plan: only people whose job title matches this role, plus anyone already on the cell. */
+  /** Manpower plan: people whose job title matches this role come first; the others show their title. */
   fitsRole?: string;
   /** Extra fields under the list (Manpower page: not needed, open slots, note); part of the picker for closing. */
   children?: ReactNode;
@@ -290,9 +292,14 @@ export function PersonPicker({
     for (const id of people) push(options.find((o) => o.id === id) ?? { id, name: nameOf(id), brands: brandsOf?.(id) ?? 0 });
     for (const o of options) push(o);
     const rest = (everyone.data ?? [])
-      .filter((u) => !seen.has(u._id) && (!fitsRole || designationFitsRole(fitsRole, u.designation)))
-      .map((u) => ({ id: u._id, name: u.name, brands: brandsOf?.(u._id) ?? 0 }))
-      .sort((a, b) => a.brands - b.brands || a.name.localeCompare(b.name));
+      .filter((u) => !seen.has(u._id))
+      .map((u) => ({
+        id: u._id,
+        name: u.name,
+        brands: brandsOf?.(u._id) ?? 0,
+        ...(fitsRole && !designationFitsRole(fitsRole, u.designation) ? { otherTitle: u.designation?.trim() || "no job title" } : {}),
+      }))
+      .sort((a, b) => Number(Boolean(a.otherTitle)) - Number(Boolean(b.otherTitle)) || a.brands - b.brands || a.name.localeCompare(b.name));
     for (const o of rest) push(o);
     const term = q.trim().toLowerCase();
     return term ? out.filter((o) => o.name.toLowerCase().includes(term)) : out;
@@ -358,12 +365,14 @@ export function PersonPicker({
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setActive(i)}
               onClick={() => toggle(o?.id ?? null)}
+              title={o?.otherTitle ? `Job title: ${o.otherTitle} — not this role. You can still pick them.` : undefined}
             >
               <span aria-hidden className="w-3 shrink-0">{o && on ? "✓" : ""}</span>
               {o ? (
                 <span className="truncate">
                   {o.name}
                   {showBrands && <span className="text-muted-foreground"> · {o.brands} brand{o.brands === 1 ? "" : "s"}</span>}
+                  {o.otherTitle && <span className="text-amber-700 dark:text-amber-400"> · {o.otherTitle}</span>}
                 </span>
               ) : (
                 "Nobody"

@@ -85,33 +85,46 @@ export function designationFitsRole(role: string, designation: string | null | u
 }
 
 /**
- * The first changed cell whose person does not have a job title for that role.
- * A cell left exactly as it was in `before` (same line, same people) is allowed.
+ * Changed cells whose person does not have a job title for that role — a warning only,
+ * nothing is refused (owner, 24 Dec 2026: job titles do not use the plan's role names).
+ * Only people newly put on a cell are listed; those already there in `before` are not.
  */
+export function roleTitleWarnings(
+  before: PlanRowLike[],
+  rows: PlanRowLike[],
+  titleOf: (userId: string) => string,
+  nameOf: (userId: string) => string,
+  max = 20
+): string[] {
+  const out: string[] = [];
+
+  const was = new Map<string, Set<string>>();
+  for (const r of before) for (const c of r.cells) was.set(`${r.key}|${c.role}`, new Set(c.users.map(String)));
+  for (const r of rows) {
+    for (const c of r.cells) {
+      const already = was.get(`${r.key}|${c.role}`);
+      const label = MANPOWER_ROLES.find((role) => role.key === c.role)?.label ?? c.role;
+      for (const id of c.users.map(String)) {
+        if (already?.has(id)) continue;
+        const title = titleOf(id).trim();
+        if (designationFitsRole(c.role, title)) continue;
+        const who = nameOf(id);
+        if (out.length >= max) return out;
+        out.push(title ? `${r.name}: ${who} is ${title}, placed as ${label}.` : `${r.name}: ${who} has no job title, placed as ${label}.`);
+      }
+    }
+  }
+  return out;
+}
+
+/** The first of `roleTitleWarnings`, or null. */
 export function roleTitleProblem(
   before: PlanRowLike[],
   rows: PlanRowLike[],
   titleOf: (userId: string) => string,
   nameOf: (userId: string) => string
 ): string | null {
-  const peopleKey = (users: unknown[]) => users.map(String).sort().join(",");
-  const was = new Map<string, string>();
-  for (const r of before) for (const c of r.cells) was.set(`${r.key}|${c.role}`, peopleKey(c.users));
-  for (const r of rows) {
-    for (const c of r.cells) {
-      if (was.get(`${r.key}|${c.role}`) === peopleKey(c.users)) continue;
-      const label = MANPOWER_ROLES.find((role) => role.key === c.role)?.label ?? c.role;
-      for (const id of c.users.map(String)) {
-        const title = titleOf(id).trim();
-        if (designationFitsRole(c.role, title)) continue;
-        const who = nameOf(id);
-        return title
-          ? `${r.name}: ${who} is ${title}, which is not ${label}.`
-          : `${r.name}: ${who} has no job title, so they cannot be placed as ${label}.`;
-      }
-    }
-  }
-  return null;
+  return roleTitleWarnings(before, rows, titleOf, nameOf, 1)[0] ?? null;
 }
 
 /** Project team roles: the plan roles plus "others" (people without a plan role). */

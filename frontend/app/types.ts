@@ -4462,7 +4462,7 @@ export interface ManpowerImportSheets {
   suggested: { sheet: string | null; month: string | null };
 }
 
-export type ManpowerImportWarningKind = "no_brand" | "brand_pending" | "brand_lookalike" | "unknown_names" | "same_line";
+export type ManpowerImportWarningKind = "no_brand" | "brand_pending" | "brand_lookalike" | "unknown_names" | "same_line" | "role_mismatch";
 
 /** One sheet line as the import would save it. */
 export interface ManpowerImportLine {

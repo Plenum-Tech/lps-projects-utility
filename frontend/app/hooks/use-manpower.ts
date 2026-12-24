@@ -54,13 +54,18 @@ export function useSaveManpowerPlan() {
   const toast = useToast();
   return useMutation({
     mutationFn: async ({ month, ...body }: ManpowerSaveInput) =>
-      (await api.post<{ month: string; version: number; pendingApproval?: string }>(`/manpower/${month}`, body)).data,
+      (await api.post<{ month: string; version: number; pendingApproval?: string; warnings?: string[] }>(`/manpower/${month}`, body)).data,
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: manpowerKeys.all });
       void queryClient.invalidateQueries({ queryKey: deliveryKeys.all });
       // Brands → Overview / Allocation / brand pages read the latest plan version.
       void queryClient.invalidateQueries({ queryKey: brandKeys.all });
       toast.success(data.pendingApproval ?? `Version ${data.version} saved.`);
+      // Saved all the same: people whose job title is not the role they were placed in.
+      if (data.warnings?.length) {
+        const more = data.warnings.length - 1;
+        toast.warning(`Job title differs from the role — ${data.warnings[0]}${more > 0 ? ` (and ${more} more)` : ""}`);
+      }
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

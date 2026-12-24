@@ -115,7 +115,10 @@ function PersonDialog({
             onChange={setAddRole}
             placeholder="Role…"
             aria-label="Role"
-            options={roles.filter((r) => designationFitsRole(r.key, person?.designation)).map((r) => ({ value: r.key, label: r.label }))}
+            options={[...roles]
+              .map((r, i) => ({ r, i, fits: designationFitsRole(r.key, person?.designation) }))
+              .sort((a, b) => Number(b.fits) - Number(a.fits) || a.i - b.i)
+              .map(({ r, fits }) => ({ value: r.key, label: fits ? r.label : `${r.label} (not their job title)` }))}
           />
           <Button
             type="button"
