@@ -5,7 +5,7 @@ import multer from "multer";
 import { isLeadershipActor } from "../lib/changeRequests.js";
 import { lineNameKey } from "../lib/manpowerDedupe.js";
 import { brandLineName } from "../lib/manpowerLineNames.js";
-import { MANPOWER_LIMITS, MANPOWER_ROLES, singleRoleProblem } from "../lib/manpowerRoles.js";
+import { MANPOWER_LIMITS, MANPOWER_ROLES, roleTitleProblem, singleRoleProblem } from "../lib/manpowerRoles.js";
 import { personNameKey } from "../lib/manpower/match.js";
 import { listSheets, loadWorkbook, readPlanSheet, sheetForMonth, type SheetRow } from "../lib/manpower/sheet.js";
 import { isInvalidObjectId } from "../lib/projectAccess.js";
@@ -184,7 +184,7 @@ function cellsSignature(row: Pick<IManpowerRow, "cells">): string {
   );
 }
 
-type Warning = { kind: "no_brand" | "brand_pending" | "brand_lookalike" | "unknown_names" | "same_line"; text: string };
+type Warning = { kind: "no_brand" | "brand_pending" | "brand_lookalike" | "unknown_names" | "same_line" | "role_mismatch"; text: string };
 
 interface Built {
   month: string;
@@ -213,7 +213,7 @@ async function buildImport(req: Request, res: Response, wb: ExcelJS.Workbook): P
   if (typeof mappings === "string") return void fail(res, 400, mappings), null;
 
   const [users, brands] = await Promise.all([
-    User.find(STAFF_FILTER).select("name").lean(),
+    User.find(STAFF_FILTER).select("name designation").lean(),
     Brand.find({ status: { $ne: "rejected" } }).select("name shortName status active organisation").lean(),
   ]);
   const userName = new Map(users.map((u) => [String(u._id), u.name]));
@@ -351,6 +351,9 @@ async function buildImport(req: Request, res: Response, wb: ExcelJS.Workbook): P
       warnings.push({ kind: "same_line", text: "Another line has the same brand and name — only one of them is kept. Pick another brand for one." });
     }
     const before = baseByKey.get(row.key);
+    const titleOf = new Map(users.map((u) => [String(u._id), u]));
+    const roleProblem = roleTitleProblem(before ? [before] : [], [row], (id) => titleOf.get(id)?.designation ?? "", (id) => titleOf.get(id)?.name ?? "Someone");
+    if (roleProblem) warnings.push({ kind: "role_mismatch", text: roleProblem });
     let status: "added" | "changed" | "same" = "added";
     if (before) {
       status = before.section !== row.section || cellsSignature(before) !== cellsSignature(row) ? "changed" : "same";
@@ -464,6 +467,19 @@ export async function importPlan(req: Request, res: Response): Promise<void> {
   const tooMany = singleRoleProblem(built.baseRows, built.rows);
   if (tooMany) {
     fail(res, 422, `${tooMany} Correct the sheet and import it again.`);
+    return;
+  }
+  const ids = [...new Set(built.rows.flatMap((r) => r.cells.flatMap((c) => c.users.map(String))))];
+  const titled = ids.length ? await User.find({ _id: { $in: ids } }).select("name designation").lean<Array<{ _id: { toString(): string }; name: string; designation?: string }>>() : [];
+  const titleById = new Map(titled.map((u) => [String(u._id), u]));
+  const mismatch = roleTitleProblem(
+    built.baseRows,
+    built.rows,
+    (id) => titleById.get(id)?.designation ?? "",
+    (id) => titleById.get(id)?.name ?? "Someone"
+  );
+  if (mismatch) {
+    fail(res, 422, `${mismatch} Correct the sheet and import it again.`);
     return;
   }
   const extra = text(body.note);

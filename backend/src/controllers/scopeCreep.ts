@@ -1,7 +1,10 @@
 import type { Request, Response } from "express";
 import { DELIVERABLE_UNIT_KEY, EXPAND_DELIVERABLES } from "../lib/scopeDeliverables.js";
 import mongoose from "mongoose";
+import { appDayStart } from "../lib/appTime.js";
+import { diffScope, type MatchRow } from "../lib/scopeMatch.js";
 import { Brand } from "../models/Brand.js";
+import { BrandScopeVersion } from "../models/BrandScopeVersion.js";
 import { Project } from "../models/Project.js";
 import { Task } from "../models/Task.js";
 import { User } from "../models/User.js";
@@ -20,9 +23,11 @@ import { scopeTotals, scopeUnitOf, type ScopeItem } from "../lib/scopeUnits.js";
 //                        count; rejected over-scope tasks don't. Requests approved under
 //                        the old task-count rule on a deliverable within the scope
 //                        (Video 1 of 1, several tasks) are not extra.
-//   Iterations beyond 2  rework tasks on one deliverable after the second (4 reworks
-//                        on Video 4 → +2), split by who asked: client / internal.
-//   Creep %              (extra units + iterations beyond 2) ÷ scope units.
+//   Iterations beyond 2  rework tasks on one deliverable after the second. Shown
+//                        beside the report; rework is not counted as scope creep.
+//   Creep %              extra units ÷ scope units.
+//   Not covered          approved scope units with no deliverable yet (used below the total).
+//   Descoped             units taken off a brand's scope, from its scope versions in the month.
 //
 // A project's month: naming month, else the month in its name, else its deadline
 // (lib/projectExpiry). Projects without a scope are listed but don't count.
@@ -84,6 +89,8 @@ interface ProjectRow {
   iterations: IterationRow[];
   extra: number;
   iter: number;
+  /** Approved units on this project that have no deliverable yet. */
+  uncovered: number;
   creepPct: number | null;
 }
 
@@ -248,6 +255,7 @@ async function projectRows(projects: Array<ProjectDoc & { month: string }>): Pro
     const used = scope.reduce((n, s) => n + s.used, 0) + extras.filter((x) => !totals.has(unitKey(x.unit))).length;
     const extra = extras.length;
     const iter = hasScope ? iterations.reduce((n, i) => n + i.beyond, 0) : 0;
+    const uncovered = hasScope ? scope.reduce((n, s) => n + Math.max(0, s.total - s.used), 0) : 0;
     return {
       _id: String(p._id),
       name: p.name,
@@ -261,7 +269,9 @@ async function projectRows(projects: Array<ProjectDoc & { month: string }>): Pro
       iterations: hasScope ? iterations : [],
       extra,
       iter,
-      creepPct: hasScope ? pct(extra + iter, scopeUnits) : null,
+      uncovered,
+      // Rework is listed separately. Scope creep is extra units only.
+      creepPct: hasScope ? pct(extra, scopeUnits) : null,
     };
   });
 }
@@ -271,8 +281,55 @@ interface BrandAcc {
   used: number;
   extra: number;
   iter: number;
+  uncovered: number;
+  descoped: number;
 }
-const brandCreep = (b: BrandAcc | undefined) => (b ? pct(b.extra + b.iter, b.scopeUnits) : null);
+const brandCreep = (b: BrandAcc | undefined) => (b ? pct(b.extra, b.scopeUnits) : null);
+
+const rowUnits = (r: MatchRow) => r.quantity * (r.languageList?.length ? r.languageList.length : (r.languages ?? 1)) * (r.sizes ?? 1);
+const sideUnits = (s: { quantity: number; languages: string; sizes: number }) => {
+  const langs = s.languages.includes(",") ? s.languages.split(",").length : Number(s.languages) || 1;
+  return s.quantity * langs * s.sizes;
+};
+
+/** Units removed or reduced on a brand's scope between consecutive versions dated in the month. */
+async function descopesInMonth(brandIds: string[], month: string): Promise<Map<string, { units: number; lines: string[] }>> {
+  const out = new Map<string, { units: number; lines: string[] }>();
+  if (brandIds.length === 0) return out;
+  const start = appDayStart(`${month}-01`);
+  const end = appDayStart(`${addMonths(month, 1)}-01`);
+  const versions = await BrandScopeVersion.find({ brand: { $in: brandIds } })
+    .select("brand version items at")
+    .sort({ brand: 1, version: 1 })
+    .lean<Array<{ brand: mongoose.Types.ObjectId; version: number; items: MatchRow[]; at: Date }>>();
+  const byBrand = new Map<string, typeof versions>();
+  for (const v of versions) {
+    const id = String(v.brand);
+    byBrand.set(id, [...(byBrand.get(id) ?? []), v]);
+  }
+  for (const [id, list] of byBrand) {
+    let units = 0;
+    const lines: string[] = [];
+    for (let i = 1; i < list.length; i++) {
+      const at = list[i]!.at;
+      if (at < start || at >= end) continue;
+      const diff = diffScope(list[i - 1]!.items ?? [], list[i]!.items ?? []);
+      for (const row of diff.removed) {
+        const n = rowUnits(row);
+        units += n;
+        lines.push(`${n} ${row.unit} removed`);
+      }
+      for (const row of diff.changed) {
+        const drop = sideUnits(row.from) - sideUnits(row.to);
+        if (drop <= 0) continue;
+        units += drop;
+        lines.push(`${row.unit} ${sideUnits(row.from)} → ${sideUnits(row.to)}`);
+      }
+    }
+    if (units > 0) out.set(id, { units, lines });
+  }
+  return out;
+}
 
 /** GET /api/reports/scope-creep?month=YYYY-MM — leadership only. */
 export async function scopeCreepReport(req: Request, res: Response): Promise<void> {
@@ -290,11 +347,12 @@ export async function scopeCreepReport(req: Request, res: Response): Promise<voi
     if (!r.hasScope) continue;
     const brands = byMonth.get(r.month)!;
     const key = brandOf.get(r._id)!;
-    const acc = brands.get(key) ?? { scopeUnits: 0, used: 0, extra: 0, iter: 0 };
+    const acc = brands.get(key) ?? { scopeUnits: 0, used: 0, extra: 0, iter: 0, uncovered: 0, descoped: 0 };
     acc.scopeUnits += r.scopeUnits;
     acc.used += r.used;
     acc.extra += r.extra;
     acc.iter += r.iter;
+    acc.uncovered += r.uncovered;
     brands.set(key, acc);
   }
   const monthTotal = (m: string) => {
@@ -302,7 +360,7 @@ export async function scopeCreepReport(req: Request, res: Response): Promise<voi
     let over = 0;
     for (const b of byMonth.get(m)?.values() ?? []) {
       units += b.scopeUnits;
-      over += b.extra + b.iter;
+      over += b.extra;
     }
     return { units, over, pct: pct(over, units) };
   };
@@ -310,7 +368,12 @@ export async function scopeCreepReport(req: Request, res: Response): Promise<voi
   const current = rows.filter((r) => r.month === month);
   const brandIds = [...new Set(current.map((r) => brandOf.get(r._id)!))];
   const trendIds = new Set(brandIds);
-  for (const m of months) for (const [id, b] of byMonth.get(m)!) if (b.extra + b.iter > 0) trendIds.add(id);
+  for (const m of months) for (const [id, b] of byMonth.get(m)!) if (b.extra > 0) trendIds.add(id);
+  const descopes = await descopesInMonth([...new Set([...brandIds, ...trendIds])], month);
+  for (const id of descopes.keys()) {
+    trendIds.add(id);
+    if (!brandIds.includes(id)) brandIds.push(id);
+  }
   const brandDocs = await Brand.find({ _id: { $in: [...trendIds] } })
     .select("name organisation")
     .lean();
@@ -321,19 +384,22 @@ export async function scopeCreepReport(req: Request, res: Response): Promise<voi
     .map((id) => {
       const projectList = current
         .filter((r) => brandOf.get(r._id) === id)
-        .sort((a, b) => (b.extra + b.iter) - (a.extra + a.iter) || a.name.localeCompare(b.name));
-      const acc = byMonth.get(month)!.get(id) ?? { scopeUnits: 0, used: 0, extra: 0, iter: 0 };
+        .sort((a, b) => b.extra - a.extra || a.name.localeCompare(b.name));
+      const acc = byMonth.get(month)!.get(id) ?? { scopeUnits: 0, used: 0, extra: 0, iter: 0, uncovered: 0, descoped: 0 };
+      const descoped = descopes.get(id);
       return {
         _id: id,
         name: brandInfo.get(id)?.name ?? "Unknown brand",
         organisation: brandInfo.get(id)?.organisation ?? "",
         projects: projectList,
         ...acc,
+        descoped: descoped?.units ?? 0,
+        descopeLines: descoped?.lines ?? [],
         creepPct: brandCreep(acc),
         heat: heat(id),
       };
     })
-    .sort((a, b) => (b.extra + b.iter) - (a.extra + a.iter) || (b.creepPct ?? -1) - (a.creepPct ?? -1) || a.name.localeCompare(b.name));
+    .sort((a, b) => b.extra - a.extra || (b.creepPct ?? -1) - (a.creepPct ?? -1) || a.name.localeCompare(b.name));
 
   // Trend rows: brands with creep in any of the months, this month's ranking first.
   const rank = new Map(brands.map((b, i) => [b._id, i]));
@@ -374,8 +440,10 @@ export async function scopeCreepReport(req: Request, res: Response): Promise<voi
         notSet: iterations.reduce((n, i) => n + i.notSet, 0),
       },
       brands: brands.length,
-      brandsWithCreep: brands.filter((b) => b.extra + b.iter > 0).length,
+      brandsWithCreep: brands.filter((b) => b.extra > 0).length,
       projectsWithoutScope: current.filter((r) => !r.hasScope).length,
+      uncovered: brands.reduce((n, b) => n + b.uncovered, 0),
+      descoped: brands.reduce((n, b) => n + b.descoped, 0),
     },
     repeatOffenders,
     brands,

@@ -2946,7 +2946,7 @@ export async function assignableUsers(req: Request, res: Response): Promise<void
     filter.$or = [{ name: search }, { email: search }];
   }
 
-  let query = User.find(filter).select("name email role department").populate("department", "name").sort({ name: 1 });
+  let query = User.find(filter).select("name email role department designation").populate("department", "name").sort({ name: 1 });
   if (limit !== null) {
     query = query.skip(offset).limit(limit);
   }

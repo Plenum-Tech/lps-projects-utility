@@ -36,9 +36,12 @@ export function InlineCellEditor({
   onChange,
   onClose,
   single,
+  fitsRole,
 }: {
   /** A one-person role (Program / Creative / Production Lead). */
   single?: boolean;
+  /** Only people whose job title matches this plan role. */
+  fitsRole?: string;
   label: string;
   cell: Cell | undefined;
   people: MultiSelectOption[];
@@ -63,6 +66,7 @@ export function InlineCellEditor({
       options={[]}
       showBrands={false}
       single={single}
+      fitsRole={fitsRole}
       className="block w-60 rounded-md border bg-card shadow-sm"
       onChange={(ids) => onChange({ ...value, users: ids, notNeeded: ids.length ? false : value.notNeeded })}
       onClose={onClose}

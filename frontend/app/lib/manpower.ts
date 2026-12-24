@@ -26,6 +26,33 @@ export const MANPOWER_ROLE_FALLBACK = [
 export const SINGLE_PERSON_ROLES: readonly string[] = ["programLead", "creativeLead", "producer"];
 export const isSingleRole = (role: string) => SINGLE_PERSON_ROLES.includes(role);
 
+/** Same job-title check as the server: a blank title matches no plan role. */
+const ROLE_TITLE: Record<string, RegExp[]> = {
+  programLead: [/program\s*lead/i],
+  pm: [/\b(?:spm|pm)\b/i, /project\s+manager/i, /program\s+manager/i],
+  programExecution: [/program\s*execution/i, /program\s*executive/i],
+  socialMedia: [/social\s*media/i],
+  videographer: [/videograph/i],
+  juniorVideo: [/junior\s*video/i],
+  editor: [/\beditors?\b/i],
+  creativeLead: [/creative\s*lead/i],
+  englishCopy: [/english\s*copy/i, /copy\s*writer/i, /copywriter/i],
+  arabicCopy: [/arabic\s*copy/i],
+  artDirector: [/art\s*director/i],
+  designer: [/design/i],
+  animator: [/animat/i],
+  producer: [/produc/i],
+  cmLead: [/(?:cm|community(?:\s+management)?)\s*lead/i],
+  communityManager: [/(?:cm|community(?:\s+management)?)\s*manager/i, /community\s*manager/i],
+  cmExecutive: [/(?:cm|community(?:\s+management)?)\s*executive/i],
+};
+
+export function designationFitsRole(role: string, designation: string | null | undefined): boolean {
+  const title = (designation ?? "").trim();
+  if (!title) return false;
+  return (ROLE_TITLE[role] ?? []).some((pattern) => pattern.test(title));
+}
+
 /** Project team roles: the plan roles plus "Others". */
 export const TEAM_OTHERS = { key: "others", label: "Others" };
 

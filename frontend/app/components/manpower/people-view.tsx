@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { designationFitsRole } from "@/lib/manpower";
 import type { ManpowerPlanResponse, ManpowerRoleDef } from "@/types";
 
 import type { TableRow } from "./plan-table";
@@ -49,7 +50,7 @@ function PersonDialog({
   onSave,
   saving,
 }: {
-  person: { _id: string; name: string } | null;
+  person: { _id: string; name: string; designation?: string } | null;
   rows: TableRow[];
   roles: ManpowerRoleDef[];
   onClose: () => void;
@@ -114,7 +115,7 @@ function PersonDialog({
             onChange={setAddRole}
             placeholder="Role…"
             aria-label="Role"
-            options={roles.map((r) => ({ value: r.key, label: r.label }))}
+            options={roles.filter((r) => designationFitsRole(r.key, person?.designation)).map((r) => ({ value: r.key, label: r.label }))}
           />
           <Button
             type="button"
@@ -172,7 +173,7 @@ export function PeopleView({
   saving?: boolean;
 }) {
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<{ _id: string; name: string } | null>(null);
+  const [editing, setEditing] = useState<{ _id: string; name: string; designation?: string } | null>(null);
   const editable = canEdit && Boolean(rows && onSave);
   const roleLabel = useMemo(() => new Map(roles.map((r) => [r.key, r.label])), [roles]);
   const q = search.trim().toLowerCase();
@@ -226,7 +227,7 @@ export function PeopleView({
                       variant="ghost"
                       size="xs"
                       className="mt-1 -ml-2"
-                      onClick={() => setEditing({ _id: p.user._id, name: p.user.name })}
+                      onClick={() => setEditing({ _id: p.user._id, name: p.user.name, designation: p.user.designation })}
                     >
                       <LuPencil aria-hidden />
                       Edit lines
@@ -283,7 +284,7 @@ export function PeopleView({
         <div className="flex flex-wrap gap-1.5">
           {available.map((p) =>
             editable ? (
-              <button key={p._id} type="button" onClick={() => setEditing({ _id: p._id, name: p.name })} title="Add to a line">
+              <button key={p._id} type="button" onClick={() => setEditing({ _id: p._id, name: p.name, designation: p.designation })} title="Add to a line">
                 <Badge variant="secondary" className="cursor-pointer font-normal hover:bg-primary/15">
                   <LuPlus aria-hidden className="size-3" />
                   {p.name}

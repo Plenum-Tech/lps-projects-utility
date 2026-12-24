@@ -54,6 +54,66 @@ export function singleRoleProblem(before: PlanRowLike[], rows: PlanRowLike[]): s
 }
 export const MANPOWER_ROLE_KEYS: readonly string[] = MANPOWER_ROLES.map((r) => r.key);
 
+/**
+ * Job title (Manage Users) must match the plan role. A blank title matches nothing.
+ * Patterns follow the planning-sheet headers, plus the usual title words for that role.
+ */
+const ROLE_TITLE: Record<string, RegExp[]> = {
+  programLead: [/program\s*lead/i],
+  pm: [/\b(?:spm|pm)\b/i, /project\s+manager/i, /program\s+manager/i],
+  programExecution: [/program\s*execution/i, /program\s*executive/i],
+  socialMedia: [/social\s*media/i],
+  videographer: [/videograph/i],
+  juniorVideo: [/junior\s*video/i],
+  editor: [/\beditors?\b/i],
+  creativeLead: [/creative\s*lead/i],
+  englishCopy: [/english\s*copy/i, /copy\s*writer/i, /copywriter/i],
+  arabicCopy: [/arabic\s*copy/i],
+  artDirector: [/art\s*director/i],
+  designer: [/design/i],
+  animator: [/animat/i],
+  producer: [/produc/i],
+  cmLead: [/(?:cm|community(?:\s+management)?)\s*lead/i],
+  communityManager: [/(?:cm|community(?:\s+management)?)\s*manager/i, /community\s*manager/i],
+  cmExecutive: [/(?:cm|community(?:\s+management)?)\s*executive/i],
+};
+
+export function designationFitsRole(role: string, designation: string | null | undefined): boolean {
+  const title = (designation ?? "").trim();
+  if (!title) return false;
+  return (ROLE_TITLE[role] ?? []).some((pattern) => pattern.test(title));
+}
+
+/**
+ * The first changed cell whose person does not have a job title for that role.
+ * A cell left exactly as it was in `before` (same line, same people) is allowed.
+ */
+export function roleTitleProblem(
+  before: PlanRowLike[],
+  rows: PlanRowLike[],
+  titleOf: (userId: string) => string,
+  nameOf: (userId: string) => string
+): string | null {
+  const peopleKey = (users: unknown[]) => users.map(String).sort().join(",");
+  const was = new Map<string, string>();
+  for (const r of before) for (const c of r.cells) was.set(`${r.key}|${c.role}`, peopleKey(c.users));
+  for (const r of rows) {
+    for (const c of r.cells) {
+      if (was.get(`${r.key}|${c.role}`) === peopleKey(c.users)) continue;
+      const label = MANPOWER_ROLES.find((role) => role.key === c.role)?.label ?? c.role;
+      for (const id of c.users.map(String)) {
+        const title = titleOf(id).trim();
+        if (designationFitsRole(c.role, title)) continue;
+        const who = nameOf(id);
+        return title
+          ? `${r.name}: ${who} is ${title}, which is not ${label}.`
+          : `${r.name}: ${who} has no job title, so they cannot be placed as ${label}.`;
+      }
+    }
+  }
+  return null;
+}
+
 /** Project team roles: the plan roles plus "others" (people without a plan role). */
 export const TEAM_ROLE_KEYS: readonly string[] = [...MANPOWER_ROLE_KEYS, "others"];
 

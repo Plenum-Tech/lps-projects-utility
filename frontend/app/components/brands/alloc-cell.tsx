@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useManpowerPlan, useSaveManpowerPlan } from "@/hooks/use-manpower";
 import { useAssignableUsers } from "@/hooks/use-task-meta";
 import { formatDate, formatTimeOfDay } from "@/lib/format";
-import { firstName, newRowKey, rowToInput } from "@/lib/manpower";
+import { designationFitsRole, firstName, newRowKey, rowToInput } from "@/lib/manpower";
 import { cn } from "@/lib/utils";
 import { PlanSendBanner } from "@/components/manpower/plan-send-banner";
 import type { BrandPersonLoad, BrandSummary, ManpowerRowInput, PendingPlanInfo } from "@/types";
@@ -255,6 +255,7 @@ export function PersonPicker({
   onClose,
   showBrands = true,
   single = false,
+  fitsRole,
   children,
 }: {
   label: string;
@@ -269,6 +270,8 @@ export function PersonPicker({
   showBrands?: boolean;
   /** One person only: picking someone replaces the person there (several people already there stay until one is picked). */
   single?: boolean;
+  /** Manpower plan: only people whose job title matches this role, plus anyone already on the cell. */
+  fitsRole?: string;
   /** Extra fields under the list (Manpower page: not needed, open slots, note); part of the picker for closing. */
   children?: ReactNode;
 }) {
@@ -287,13 +290,13 @@ export function PersonPicker({
     for (const id of people) push(options.find((o) => o.id === id) ?? { id, name: nameOf(id), brands: brandsOf?.(id) ?? 0 });
     for (const o of options) push(o);
     const rest = (everyone.data ?? [])
-      .filter((u) => !seen.has(u._id))
+      .filter((u) => !seen.has(u._id) && (!fitsRole || designationFitsRole(fitsRole, u.designation)))
       .map((u) => ({ id: u._id, name: u.name, brands: brandsOf?.(u._id) ?? 0 }))
       .sort((a, b) => a.brands - b.brands || a.name.localeCompare(b.name));
     for (const o of rest) push(o);
     const term = q.trim().toLowerCase();
     return term ? out.filter((o) => o.name.toLowerCase().includes(term)) : out;
-  }, [people, options, everyone.data, q, nameOf, brandsOf]);
+  }, [people, options, everyone.data, q, nameOf, brandsOf, fitsRole]);
   // Row 0 = "Nobody"; rows 1.. = people.
   const rows = list.length + 1;
   const toggle = (id: string | null) => {

@@ -1452,6 +1452,7 @@ export interface AssignableUser {
   email: string;
   role: Role;
   department: Pick<Department, "_id" | "name"> | null;
+  designation?: string;
 }
 
 export interface AssignableUsersResponse {

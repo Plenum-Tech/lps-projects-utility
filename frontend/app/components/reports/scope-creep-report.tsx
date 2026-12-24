@@ -55,6 +55,7 @@ interface CreepProject {
   iterations: CreepIteration[];
   extra: number;
   iter: number;
+  uncovered: number;
   creepPct: number | null;
 }
 
@@ -67,6 +68,9 @@ interface CreepBrand {
   used: number;
   extra: number;
   iter: number;
+  uncovered: number;
+  descoped: number;
+  descopeLines: string[];
   creepPct: number | null;
   heat: Array<number | null>;
 }
@@ -84,6 +88,8 @@ interface ScopeCreepView {
     brands: number;
     brandsWithCreep: number;
     projectsWithoutScope: number;
+    uncovered: number;
+    descoped: number;
   };
   repeatOffenders: string[];
   brands: CreepBrand[];
@@ -115,7 +121,8 @@ function addMonths(month: string, delta: number): string {
 
 const pctText = (v: number | null) => (v === null ? "—" : `${v}%`);
 const brandLabel = (b: { name: string; organisation: string }) => brandWithOrg(b);
-const over = (x: { extra: number; iter: number }) => x.extra + x.iter;
+/** Scope creep is extra units only. Rework is shown separately and is not counted. */
+const over = (x: { extra: number }) => x.extra;
 
 /** Creep % pill: grey under 5 %, amber 5–10 %, red over 10 %. */
 function creepTone(v: number | null): string {
@@ -157,7 +164,8 @@ function exportExcel(view: ScopeCreepView) {
     "Scope units": b.scopeUnits,
     Used: b.used,
     "Extra units": b.extra,
-    "Iterations beyond 2": b.iter,
+    "Not covered": b.uncovered,
+    Descoped: b.descoped,
     "Creep %": b.creepPct,
   }));
   const projects = view.brands.flatMap((b) =>
@@ -169,7 +177,7 @@ function exportExcel(view: ScopeCreepView) {
       "Scope units": p.scopeUnits,
       Used: p.used,
       "Extra units": p.extra,
-      "Iterations beyond 2": p.iter,
+      "Not covered": p.uncovered,
       "Creep %": p.creepPct,
     }))
   );
@@ -207,7 +215,9 @@ function exportExcel(view: ScopeCreepView) {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(brands), "Brands");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(projects), "Projects");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(extras), "Extra units");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(iterations), "Iterations beyond 2");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(iterations), "Rework not in creep");
+  const descopes = view.brands.flatMap((b) => (b.descopeLines ?? []).map((line) => ({ Brand: brandLabel(b), Change: line })));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(descopes.length ? descopes : [{ Brand: "", Change: "" }]), "Descoped");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trend), "Creep % by month");
   XLSX.writeFile(wb, `scope-creep-${view.month}.xlsx`);
 }
@@ -227,11 +237,7 @@ function Legend() {
     <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
       <span className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-amber-500" aria-hidden />
-        Extra units
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-sm bg-blue-700" aria-hidden />
-        Iterations beyond 2
+        Extra units. Rework is not counted.
       </span>
     </div>
   );
@@ -279,7 +285,12 @@ function ProjectDetail({ project }: { project: CreepProject }) {
         )}
       </div>
       <div className="space-y-1.5">
-        <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">Iterations beyond 2</p>
+        <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">Rework beyond 2 (not counted in scope creep)</p>
+        {project.uncovered > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Not covered: {project.scope.filter((s) => s.used < s.total).map((s) => `${s.total - s.used} ${s.unit}`).join(" · ")}
+          </p>
+        )}
         {project.iterations.length === 0 ? (
           <p className="text-xs text-muted-foreground">None — every deliverable within 2 rounds.</p>
         ) : (
@@ -313,8 +324,8 @@ function ProjectDetail({ project }: { project: CreepProject }) {
   );
 }
 
-const BRAND_GRID = "grid grid-cols-[2rem_minmax(14rem,2fr)_5rem_6rem_5rem_6rem_8rem_5.5rem] items-center gap-2";
-const PROJECT_GRID = "grid grid-cols-[1.5rem_minmax(14rem,2fr)_minmax(10rem,1fr)_6rem_8rem_5rem] items-center gap-2";
+const BRAND_GRID = "grid grid-cols-[2rem_minmax(14rem,2fr)_5rem_6rem_5rem_6rem_6rem_6rem_5.5rem] items-center gap-2";
+const PROJECT_GRID = "grid grid-cols-[1.5rem_minmax(14rem,2fr)_minmax(10rem,1fr)_6rem_6rem_5rem] items-center gap-2";
 
 export function ScopeCreepReport() {
   const thisMonth = todayKey().slice(0, 7);
@@ -391,7 +402,7 @@ export function ScopeCreepReport() {
                     )}
                   </span>
                 }
-                hint={`${t.extra.total + t.iter.total} over ${t.scopeUnits} scope units`}
+                hint={`${t.extra.total} extra units over ${t.scopeUnits} scope units. Rework is not counted.`}
               />
               <Tile
                 label="Extra units"
@@ -399,19 +410,14 @@ export function ScopeCreepReport() {
                 hint={[`${t.extra.approved} approved`, `${t.extra.pending} waiting`, t.extra.unflagged ? `${t.extra.unflagged} not requested` : ""].filter(Boolean).join(" · ")}
               />
               <Tile
-                label="Iterations beyond 2"
-                value={<span className="text-blue-700 dark:text-blue-400">{t.iter.total}</span>}
-                hint={[`${t.iter.client} client`, `${t.iter.internal} internal`, t.iter.notSet ? `${t.iter.notSet} not set` : ""].filter(Boolean).join(" · ")}
+                label="Not covered"
+                value={<span>{t.uncovered}</span>}
+                hint="Approved scope units with no deliverable yet"
               />
               <Tile
-                label="Repeat offenders"
-                value={`${view.repeatOffenders.length} ${view.repeatOffenders.length === 1 ? "brand" : "brands"}`}
-                hint={
-                  <span title={view.repeatOffenders.join(", ")}>
-                    over {view.rules.repeatPct}% for {view.rules.repeatMonths}+ months running
-                    {view.repeatOffenders.length > 0 && `: ${view.repeatOffenders.slice(0, 3).join(", ")}${view.repeatOffenders.length > 3 ? "…" : ""}`}
-                  </span>
-                }
+                label="Descoped"
+                value={<span>{t.descoped}</span>}
+                hint="Units taken off a brand's scope this month"
               />
             </div>
 
@@ -441,15 +447,10 @@ export function ScopeCreepReport() {
                             {b.projects.length} {b.projects.length === 1 ? "project" : "projects"}
                           </span>
                         </span>
-                        <span className="flex h-6 overflow-hidden rounded bg-muted" aria-label={`${b.extra} extra units, ${b.iter} iterations beyond 2`}>
+                        <span className="flex h-6 overflow-hidden rounded bg-muted" aria-label={`${b.extra} extra units`}>
                           {b.extra > 0 && (
                             <span className="flex items-center justify-center bg-amber-500 text-xs font-semibold text-amber-950" style={{ width: `${(b.extra / maxOver) * 100}%` }}>
                               {b.extra}
-                            </span>
-                          )}
-                          {b.iter > 0 && (
-                            <span className="flex items-center justify-center bg-blue-700 text-xs font-semibold text-white" style={{ width: `${(b.iter / maxOver) * 100}%` }}>
-                              {b.iter}
                             </span>
                           )}
                         </span>
@@ -486,7 +487,8 @@ export function ScopeCreepReport() {
                     <span className="text-right">Scope units</span>
                     <span className="text-right">Used</span>
                     <span className="text-right">Extra units</span>
-                    <span className="text-right">Iterations beyond 2</span>
+                    <span className="text-right">Not covered</span>
+                    <span className="text-right">Descoped</span>
                     <span className="text-right">Creep</span>
                   </div>
                   {tableBrands.length === 0 && <p className="px-4 py-8 text-center text-sm text-muted-foreground">No brands with scope creep this month.</p>}
@@ -511,7 +513,8 @@ export function ScopeCreepReport() {
                           <span className="text-right tabular-nums">{b.scopeUnits}</span>
                           <span className="text-right tabular-nums">{b.used}</span>
                           <span className="text-right font-semibold text-amber-700 tabular-nums dark:text-amber-400">{b.extra}</span>
-                          <span className="text-right font-semibold text-blue-700 tabular-nums dark:text-blue-400">{b.iter}</span>
+                          <span className="text-right tabular-nums">{b.uncovered}</span>
+                          <span className="text-right tabular-nums" title={(b.descopeLines ?? []).join(" · ")}>{b.descoped}</span>
                           <span className="text-right">
                             <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums", creepTone(b.creepPct))}>{pctText(b.creepPct)}</span>
                           </span>
@@ -521,13 +524,16 @@ export function ScopeCreepReport() {
                             <p className="text-xs font-medium text-muted-foreground">
                               Projects of {b.name} · {monthLabel(view.month)}
                             </p>
+                            {(b.descopeLines ?? []).length > 0 && (
+                              <p className="text-xs text-muted-foreground">Descoped this month: {b.descopeLines.join(" · ")}</p>
+                            )}
                             <div className="overflow-hidden rounded-lg border bg-card">
                               <div className={cn(PROJECT_GRID, "border-b px-3 py-2 text-xs font-medium text-muted-foreground")}>
                                 <span />
                                 <span>Project</span>
                                 <span>Scope (used / approved)</span>
                                 <span className="text-right">Extra units</span>
-                                <span className="text-right">Iterations beyond 2</span>
+                                <span className="text-right">Not covered</span>
                                 <span className="text-right">Creep</span>
                               </div>
                               {b.projects.map((p) => {
@@ -547,7 +553,7 @@ export function ScopeCreepReport() {
                                       </span>
                                       <span className={cn("text-xs", p.hasScope ? "text-foreground" : "text-muted-foreground")}>{scopeText(p)}</span>
                                       <span className="text-right font-semibold text-amber-700 tabular-nums dark:text-amber-400">{p.hasScope ? p.extra : "—"}</span>
-                                      <span className="text-right font-semibold text-blue-700 tabular-nums dark:text-blue-400">{p.hasScope ? p.iter : "—"}</span>
+                                      <span className="text-right tabular-nums">{p.hasScope ? p.uncovered : "—"}</span>
                                       <span className="text-right tabular-nums">{pctText(p.creepPct)}</span>
                                     </button>
                                     {pOpen && (
@@ -574,7 +580,8 @@ export function ScopeCreepReport() {
                       <span className="text-right tabular-nums">{tableBrands.reduce((n, b) => n + b.scopeUnits, 0)}</span>
                       <span className="text-right tabular-nums">{tableBrands.reduce((n, b) => n + b.used, 0)}</span>
                       <span className="text-right text-amber-700 tabular-nums dark:text-amber-400">{tableBrands.reduce((n, b) => n + b.extra, 0)}</span>
-                      <span className="text-right text-blue-700 tabular-nums dark:text-blue-400">{tableBrands.reduce((n, b) => n + b.iter, 0)}</span>
+                      <span className="text-right tabular-nums">{tableBrands.reduce((n, b) => n + b.uncovered, 0)}</span>
+                      <span className="text-right tabular-nums">{tableBrands.reduce((n, b) => n + b.descoped, 0)}</span>
                       <span className="text-right tabular-nums">
                         {pctText(
                           (() => {
@@ -711,8 +718,8 @@ export function ScopeCreepReport() {
 
             <p className="text-xs text-muted-foreground">
               Extra units: deliverables beyond the scope total (Video 16 when the scope is 15 Video) or on a unit the project has no scope for; approved and waiting
-              count, rejected don't. Iterations beyond 2: rework tasks on one deliverable after the second. Creep = (extra units + iterations beyond 2) ÷ scope
-              units. A project's month is its naming month, else the month in its name, else its deadline.
+              count, rejected don't. Rework is not scope creep. Creep = extra units ÷ scope units. Not covered is approved scope with no deliverable yet. Descoped is units taken off the brand's scope this month.
+              A project's month is its naming month, else the month in its name, else its deadline.
               {t.projectsWithoutScope > 0 && ` ${t.projectsWithoutScope} project${t.projectsWithoutScope === 1 ? "" : "s"} this month ha${t.projectsWithoutScope === 1 ? "s" : "ve"} no scope and ${t.projectsWithoutScope === 1 ? "isn't" : "aren't"} counted.`}
             </p>
           </>

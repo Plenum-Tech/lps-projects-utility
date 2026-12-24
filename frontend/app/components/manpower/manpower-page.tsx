@@ -696,6 +696,7 @@ export function ManpowerPage() {
                   cell={row.cells.find((c) => c.role === role.key)}
                   people={peopleOptions}
                   single={isSingleRole(role.key)}
+                  fitsRole={role.key}
                   onChange={(value) => applyCell(row.key, role.key, value)}
                   onClose={() => setCellEdit(null)}
                 />
