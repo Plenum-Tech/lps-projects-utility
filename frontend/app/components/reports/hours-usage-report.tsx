@@ -26,6 +26,30 @@ const money = (n: number) => `AED ${n.toLocaleString("en-US", { maximumFractionD
 type ProjectRow = Report["projects"][number];
 type Filter = "all" | "over" | "within" | "noPlan";
 
+const sumOrNull = (list: Array<number | null | undefined>): number | null => {
+  const known = list.filter((n): n is number => n !== null && n !== undefined);
+  return known.length ? Math.round(known.reduce((n, c) => n + c, 0) * 100) / 100 : null;
+};
+
+/** Tile figures for the projects that match the current search. */
+function totalsOf(projects: ProjectRow[]) {
+  const withPlan = projects.filter((p) => p.plannedMinutes !== null);
+  const over = withPlan.filter((p) => p.overMinutes > 0);
+  const excess = over.map((p) => p.excessCost).filter((n): n is number => n !== null);
+  return {
+    plannedMinutes: withPlan.reduce((n, p) => n + p.plannedMinutes!, 0),
+    actualMinutes: withPlan.reduce((n, p) => n + p.actualMinutes, 0),
+    overMinutes: over.reduce((n, p) => n + p.overMinutes, 0),
+    projectsOver: over.length,
+    projectsNoPlan: projects.length - withPlan.length,
+    noPlanMinutes: projects.filter((p) => p.plannedMinutes === null).reduce((n, p) => n + p.actualMinutes, 0),
+    plannedCost: sumOrNull(projects.map((p) => p.plannedCost)),
+    actualCost: sumOrNull(projects.filter((p) => p.plannedCost != null).map((p) => p.cost)),
+    excessCost: excess.length ? Math.round(excess.reduce((n, c) => n + c, 0) * 100) / 100 : null,
+    withPlan: withPlan.length,
+  };
+}
+
 function Tile({ label, value, note, tone }: { label: string; value: string; note: string; tone?: "good" | "bad" }) {
   return (
     <div className="rounded-xl border bg-card p-4">
@@ -169,12 +193,13 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
       return next;
     });
   // The search looks at the project, its brand, the people who logged time on it and the roles.
+  // On People it also looks at the brands that person logged time on, including brand-only time.
   const term = q.trim().toLowerCase();
   const hit = (...texts: Array<string | null | undefined>) => !term || texts.some((t) => (t ?? "").toLowerCase().includes(term));
-  const projects = (data?.projects ?? [])
-    .filter((p) => (filter === "all" ? true : filter === "noPlan" ? p.plannedMinutes === null : filter === "over" ? p.overMinutes > 0 : p.plannedMinutes !== null && p.overMinutes === 0))
-    .filter((p) => hit(p.name, p.brand?.name, ...(p.peopleNames ?? []), ...p.people.map((r) => r.name)));
-  const people = (data?.people ?? []).filter((person) => hit(person.name, ...person.projects.map((p) => p.name)));
+  const searchedProjects = (data?.projects ?? []).filter((p) => hit(p.name, p.brand?.name, ...(p.peopleNames ?? []), ...p.people.map((r) => r.name)));
+  const projects = searchedProjects.filter((p) => (filter === "all" ? true : filter === "noPlan" ? p.plannedMinutes === null : filter === "over" ? p.overMinutes > 0 : p.plannedMinutes !== null && p.overMinutes === 0));
+  const people = (data?.people ?? []).filter((person) => hit(person.name, ...(person.brands ?? []), ...person.projects.map((p) => p.name)));
+  const totals = totalsOf(searchedProjects);
   const ratesMissing = data ? data.totals.people - data.totals.peopleWithRate : 0;
 
   return (
@@ -209,22 +234,22 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile
               label="Planned vs actual"
-              value={`${formatMinutes(data.totals.actualMinutes)} / ${formatMinutes(data.totals.plannedMinutes)}`}
-              note={`${data.totals.projects - data.totals.projectsNoPlan} projects with planned hours · money: ${data.totals.actualCost == null ? "—" : money(data.totals.actualCost)} spent / ${data.totals.plannedCost == null ? "—" : money(data.totals.plannedCost)} planned`}
+              value={`${formatMinutes(totals.actualMinutes)} / ${formatMinutes(totals.plannedMinutes)}`}
+              note={`${totals.withPlan} projects with planned hours · money: ${totals.actualCost == null ? "—" : money(totals.actualCost)} spent / ${totals.plannedCost == null ? "—" : money(totals.plannedCost)} planned`}
             />
             <Tile
               label="Projects over plan"
-              value={String(data.totals.projectsOver)}
-              note={data.totals.projectsOver ? `${formatMinutes(data.totals.overMinutes)} over in total` : "all within their planned hours"}
-              tone={data.totals.projectsOver ? "bad" : "good"}
+              value={String(totals.projectsOver)}
+              note={totals.projectsOver ? `${formatMinutes(totals.overMinutes)} over in total` : "all within their planned hours"}
+              tone={totals.projectsOver ? "bad" : "good"}
             />
             <Tile
               label="Cost of the hours over"
-              value={data.totals.excessCost === null ? "—" : money(data.totals.excessCost)}
-              note={data.totals.excessCost === null ? "no rates yet: import the brand's price builder" : "hours over × each person's rate per hour"}
-              tone={data.totals.excessCost ? "bad" : undefined}
+              value={totals.excessCost === null ? "—" : money(totals.excessCost)}
+              note={totals.excessCost === null ? "no rates yet: import the brand's price builder" : "hours over × each person's rate per hour"}
+              tone={totals.excessCost ? "bad" : undefined}
             />
-            <Tile label="No planned hours" value={String(data.totals.projectsNoPlan)} note={`${formatMinutes(data.totals.noPlanMinutes)} logged on them`} />
+            <Tile label="No planned hours" value={String(totals.projectsNoPlan)} note={`${formatMinutes(totals.noPlanMinutes)} logged on them`} />
           </div>
           {ratesMissing > 0 && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -369,7 +394,7 @@ export function HoursUsageReport({ nav }: { nav?: ReactNode } = {}) {
               </div>
             )
           ) : people.length === 0 ? (
-            <EmptyState icon={LuHourglass} title={term ? "Nobody matches the search" : "No time logged"} description={term ? "Try another name or project." : "Nobody logged time between these dates."} />
+            <EmptyState icon={LuHourglass} title={term ? "Nobody matches the search" : "No time logged"} description={term ? "Try another name, brand or project." : "Nobody logged time between these dates."} />
           ) : (
             <div className="overflow-x-auto rounded-xl border bg-card">
               <table className="w-full min-w-[900px] text-sm">

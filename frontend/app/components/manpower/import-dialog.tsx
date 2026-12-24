@@ -29,7 +29,7 @@ import type { ManpowerImportLine, ManpowerImportMappings, ManpowerImportPreview,
 // Manpower plan → Import Excel: a month sheet of the planning workbook becomes the
 // month's next version. Choose the file → pick the sheet and month → preview (nothing
 // saved; fix brands and names) → Import. Saved quietly like an edit on the page:
-// leadership's import is live at once ("Send email" later), anyone else's waits
+// leadership's import is live at once, anyone else's waits
 // ("Send for approval").
 // ---------------------------------------------------------------------------
 
@@ -307,7 +307,7 @@ export function ManpowerImportDialog({
                 )}{" "}
                 Saves as version {shown.nextVersion},{" "}
                 {shown.savesApproved
-                  ? "live at once (quietly — use “Send email” on the plan when you're ready)."
+                  ? "live at once (quietly)."
                   : "waiting for approval (quietly — use “Send for approval” on the plan when you're ready)."}
               </p>
               {shown.ignoredColumns.length > 0 && (

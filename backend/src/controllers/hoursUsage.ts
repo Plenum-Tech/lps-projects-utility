@@ -194,15 +194,18 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
   const projectRow = new Map(projects.map((p) => [p.id, p]));
 
   // Per person: where their time went (projects, and time logged straight on a brand).
-  const peopleAcc = new Map<string, { minutes: number; cost: number; rated: boolean; ratedMinutes: number; brandMinutes: number; projects: Map<string, number> }>();
+  const peopleAcc = new Map<string, { minutes: number; cost: number; rated: boolean; ratedMinutes: number; brandMinutes: number; projects: Map<string, number>; brands: Set<string> }>();
   for (const l of logs) {
-    const r = peopleAcc.get(l.user) ?? peopleAcc.set(l.user, { minutes: 0, cost: 0, rated: false, ratedMinutes: 0, brandMinutes: 0, projects: new Map() }).get(l.user)!;
+    const r = peopleAcc.get(l.user) ?? peopleAcc.set(l.user, { minutes: 0, cost: 0, rated: false, ratedMinutes: 0, brandMinutes: 0, projects: new Map(), brands: new Set() }).get(l.user)!;
     r.minutes += l.minutes;
     if (l.rated) r.ratedMinutes += l.minutes;
     r.cost += l.cost;
     r.rated = r.rated || l.rated;
     if (l.project) r.projects.set(l.project, (r.projects.get(l.project) ?? 0) + l.minutes);
     else r.brandMinutes += l.minutes;
+    // Brand names for the search box, including time logged straight on a brand.
+    const brand = brandName(l.brand);
+    if (brand) r.brands.add(brand);
   }
   const people = [...peopleAcc.entries()]
     .map(([id, r]) => {
@@ -222,6 +225,8 @@ export async function hoursUsageReport(req: Request, res: Response): Promise<voi
         /** The part of their time the cost covers (time with a rate: their own, or the brand's agreed rate). */
         costMinutes: r.ratedMinutes,
         projects: rows,
+        /** Brands this person logged time on, including brand-only time (for the search box). */
+        brands: [...r.brands].sort((a, b) => a.localeCompare(b)),
       };
     })
     .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));

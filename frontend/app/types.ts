@@ -4938,6 +4938,8 @@ export interface HoursUsageReport {
     /** The part of the person's time the cost covers. */
     costMinutes?: number;
     projects: Array<{ id: string; name: string; minutes: number; projectOver: boolean }>;
+    /** Brands this person logged time on, including brand-only time. */
+    brands?: string[];
   }>;
 }
 
